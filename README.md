@@ -43,6 +43,7 @@ Luôn chạy **từ thư mục gốc repo** bằng `python -m src.<tên_file>`:
 python -m src.io            # đọc 4 file thô → 7 bảng Parquet trong data/interim/ (~3 phút)
 python -m src.io items      # chỉ chạy một phần: items | reviews | games
 python -m src.check_keys    # đo tỉ lệ khớp khóa giữa các bảng
+python -m src.eda_overview  # tổng quan và độ thưa ma trận user × game
 ```
 - Không bấm nút ▶ trên file trong `src/`: Python sẽ tìm module từ thư mục `src/` và báo lỗi `No module named 'src'`.
 - Các bảng trong `data/interim/` được mô tả từng cột ở [docs/data_dictionary.md](docs/data_dictionary.md).

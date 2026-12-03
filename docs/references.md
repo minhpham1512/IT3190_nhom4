@@ -1,0 +1,30 @@
+# Tài liệu tham khảo
+Ghi lại mọi dữ liệu, bài báo, thư viện và mã nguồn tái sử dụng ngay khi bắt đầu dùng (yêu cầu của môn).
+`requirements.txt` cho máy cài đặt; file này cho người đọc: dùng **ở đâu**, **để làm gì**, **nguồn**.
+
+## Dữ liệu
+- Steam datasets, phòng lab Julian McAuley (UCSD): https://cseweb.ucsd.edu/~jmcauley/datasets.html#steam_data
+  - Dùng 4 file: `australian_users_items`, `australian_user_reviews`, `steam_games`, `bundle_data` (chi tiết ở `README.md`, `docs/data_dictionary.md`).
+
+## Bài báo
+- 3 bài báo gốc của bộ dữ liệu: xem ghi chú trong [papers.md](papers.md).
+
+## Thư viện Python
+| Thư viện | Phiên bản | Dùng ở đâu | Để làm gì |
+|---|---|---|---|
+| pandas | 3.1.2 | `src/io.py`, `src/check_keys.py`, `src/eda_overview.py`, notebook | bảng dữ liệu, explode, groupby, thống kê mô tả |
+| pyarrow | 26.0.1 | qua `pandas.read_parquet` / `to_parquet` | đọc/ghi Parquet trong `data/interim/` |
+| numpy | 2.5.5 | `src/eda_overview.py`, notebook | tính toán mảng, bin thang log |
+| scipy | 1.18.1 | `src/eda_overview.py` | ma trận thưa `scipy.sparse.csr_matrix` user × game |
+| matplotlib | 3.11.2 | `notebooks/02_eda.ipynb` | vẽ biểu đồ lưu vào `reports/figures/` |
+| ipykernel | 7.4.0 | notebook | chạy notebook bằng Python của `.venv` trong VS Code |
+| scikit-learn | 1.9.1 | chưa dùng | (dự kiến) TF-IDF, KNN, K-means, Random Forest, MLP, Naive Bayes |
+| mlxtend | 0.25.0 | chưa dùng | (dự kiến) Apriori / FP-Growth |
+| seaborn | 0.13.2 | chưa dùng | (dự kiến) biểu đồ thống kê |
+| streamlit | 1.67.0 | chưa dùng | (dự kiến) demo GĐ8 |
+
+## Thư viện chuẩn Python
+- `gzip`: đọc thẳng file `.gz` không cần giải nén; `ast.literal_eval`: parse từng dòng dạng dict Python (file không phải JSON chuẩn); `pathlib`: đường dẫn không phụ thuộc hệ điều hành.
+
+## Mã nguồn tái sử dụng / phương pháp ngoài môn
+- Chưa có.
