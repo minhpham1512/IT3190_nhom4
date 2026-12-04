@@ -72,7 +72,7 @@ docs/                từ điển dữ liệu, ghi chú bài báo, tài liệu t
 ## 6. Lộ trình và tiến độ
 - [x] **GĐ0** Chuẩn bị: đề tài, repo, môi trường, phân vai, dữ liệu, đọc bài báo (s01–s06)
 - [x] **GĐ1** Đọc dữ liệu thô, lưu Parquet, từ điển dữ liệu, tỉ lệ khớp khóa (s07–s11)
-- [ ] **GĐ2** EDA: độ thưa, long-tail, phân bố giờ chơi, top game, thể loại/giá/năm (s12–s17)
+- [x] **GĐ2** EDA: độ thưa, long-tail, phân bố giờ chơi, top game, thể loại/giá/năm (s12–s17)
 - [ ] **GĐ3** Làm sạch, lọc k-core, điểm tương tác từ giờ chơi, chia train/val/test (s18–s24)
 - [ ] **GĐ4** Hàm đánh giá (Precision/Recall/NDCG/HitRate@K, Coverage) và baseline (s25–s27)
 - [ ] **GĐ5** Mô hình gợi ý: Item-KNN, User-KNN, content-based, luật kết hợp, K-means, hybrid (s28–s34)
