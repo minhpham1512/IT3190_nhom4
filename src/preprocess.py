@@ -1,12 +1,14 @@
 """Làm sạch dữ liệu interim → processed (GĐ3)."""
 import html
 
+import numpy as np
 from numpy import float32
 import pandas as pd
 import scipy.sparse as sp
 from sklearn.preprocessing import MultiLabelBinarizer
 
 from src.io import INTERIM_DIR, ROOT
+from src.split import split_all
 
 PROCESSED_DIR = ROOT / "data" / "processed"
 
@@ -327,12 +329,51 @@ def main_tags() -> None:
     pd.Series(tag_names, name="tag").to_frame().to_parquet(PROCESSED_DIR / "game_tags_cols.parquet", index=False)
 
 
+def interaction_score(playtime_min: pd.Series) -> pd.Series:
+    """Điểm tương tác từ giờ chơi: 1 + log1p(phút).
+
+    Input:  playtime_min - Series số phút (>= 0)
+    Output: Series float32 cùng index; 0 phút → 1.0 (sở hữu vẫn là bằng chứng),
+            log nén đuôi dài (s14, s17: tỉ lệ recommend bão hòa từ ~20 giờ)
+    Ghi chú: tính độc lập từng dòng → không rò rỉ, làm trước khi chia được.
+             Chuẩn hóa theo game (cần thống kê) phải fit trên train, làm ở bước mô hình.
+    """
+    return (1 + np.log1p(playtime_min)).astype("float32")
+
+
+def main_split() -> None:
+    """s24: thêm điểm tương tác vào user_items_core, chia train/val/test theo user, lưu processed."""
+    core = pd.read_parquet(PROCESSED_DIR / "user_items_core.parquet")
+    core["score"] = interaction_score(core["playtime_forever"])
+    core["played"] = core["playtime_forever"] > 0
+
+    train, val, test = split_all(core, seed=42)
+
+    # Kiểm tra: đủ dòng, không cặp nào nằm ở 2 tập, mọi user có mặt ở cả 3 tập
+    keys = ["user_id", "item_id"]
+    assert len(train) + len(val) + len(test) == len(core)
+    assert not pd.concat([train, val, test])[keys].duplicated().any()
+    assert train["user_id"].nunique() == val["user_id"].nunique() == test["user_id"].nunique() \
+        == core["user_id"].nunique()
+    for name, df in [("train", train), ("val", val), ("test", test)]:
+        print(f"{name}: {len(df):,} dòng ({len(df) / len(core):.1%}) | "
+              f"game: {df['item_id'].nunique():,} | đã mở: {df['played'].mean():.1%}")
+        df.to_parquet(PROCESSED_DIR / f"{name}.parquet", index=False)
+
+    # Game có ở val/test nhưng không ở train: mô hình CF không thể gợi ý → cần biết bao nhiêu
+    train_items = set(train["item_id"])
+    for name, df in [("val", val), ("test", test)]:
+        unseen = ~df["item_id"].isin(train_items)
+        print(f"{name}: {unseen.sum():,} dòng ({unseen.mean():.2%}) có game không xuất hiện ở train")
+
+
 def main() -> None:
     """Chạy toàn bộ bước làm sạch GĐ3."""
     main_games()
     main_reviews()
     main_interactions()
     main_tags()
+    main_split()
 
 
 if __name__ == "__main__":
