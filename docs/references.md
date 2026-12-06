@@ -12,19 +12,19 @@ Ghi lại mọi dữ liệu, bài báo, thư viện và mã nguồn tái sử d�
 ## Thư viện Python
 | Thư viện | Phiên bản | Dùng ở đâu | Để làm gì |
 |---|---|---|---|
-| pandas | 3.1.2 | `src/io.py`, `src/check_keys.py`, `src/eda_overview.py`, notebook | bảng dữ liệu, explode, groupby, thống kê mô tả |
+| pandas | 3.1.2 | `src/io.py`, `src/check_keys.py`, `src/eda_overview.py`, `src/preprocess.py`, notebook | bảng dữ liệu, explode, groupby, thống kê mô tả |
 | pyarrow | 26.0.1 | qua `pandas.read_parquet` / `to_parquet` | đọc/ghi Parquet trong `data/interim/` |
-| numpy | 2.5.5 | `src/eda_overview.py`, notebook | tính toán mảng, bin thang log |
-| scipy | 1.18.1 | `src/eda_overview.py` | ma trận thưa `scipy.sparse.csr_matrix` user × game |
+| numpy | 2.5.5 | `src/eda_overview.py`, `src/preprocess.py`, `src/split.py`, notebook | tính toán mảng, bin thang log, `log1p`, xáo ngẫu nhiên `default_rng(42)` |
+| scipy | 1.18.1 | `src/eda_overview.py`, `src/preprocess.py` | ma trận thưa `scipy.sparse.csr_matrix` user × game, game × tag (`save_npz`) |
 | matplotlib | 3.11.2 | `notebooks/02_eda.ipynb` | vẽ biểu đồ lưu vào `reports/figures/` |
 | ipykernel | 7.4.0 | notebook | chạy notebook bằng Python của `.venv` trong VS Code |
-| scikit-learn | 1.9.1 | chưa dùng | (dự kiến) TF-IDF, KNN, K-means, Random Forest, MLP, Naive Bayes |
+| scikit-learn | 1.9.1 | `src/preprocess.py` | `MultiLabelBinarizer` mã hóa multi-hot genres + tags (s22); (dự kiến) TF-IDF, KNN, K-means, Random Forest, MLP, Naive Bayes |
 | mlxtend | 0.25.0 | chưa dùng | (dự kiến) Apriori / FP-Growth |
 | seaborn | 0.13.2 | chưa dùng | (dự kiến) biểu đồ thống kê |
 | streamlit | 1.67.0 | chưa dùng | (dự kiến) demo GĐ8 |
 
 ## Thư viện chuẩn Python
-- `gzip`: đọc thẳng file `.gz` không cần giải nén; `ast.literal_eval`: parse từng dòng dạng dict Python (file không phải JSON chuẩn); `pathlib`: đường dẫn không phụ thuộc hệ điều hành.
+- `gzip`: đọc thẳng file `.gz` không cần giải nén; `ast.literal_eval`: parse từng dòng dạng dict Python (file không phải JSON chuẩn); `pathlib`: đường dẫn không phụ thuộc hệ điều hành; `html.unescape`: đổi `&amp;` → `&` trong genres (s22); `math.log2`: NDCG trong `src/metrics.py`.
 
 ## Mã nguồn tái sử dụng / phương pháp ngoài môn
 - Chưa có.
