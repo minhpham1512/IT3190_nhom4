@@ -34,7 +34,10 @@ def user_sets(df: pd.DataFrame, only_played: bool = False) -> dict:
     return df.groupby("user_id", observed=True)["item_id"].agg(set).to_dict()
 
 
-def evaluate_popular(train, val, test, which="test", k=10, only_played=False) -> dict:
+def evaluate_popular(
+    train, val, test, which="test", k=10, only_played=False,
+    *, split=None, played_only_answers=None,
+) -> dict:
     """Chấm Most Popular trên val hoặc test.
 
     Ứng viên = game có trong train, trừ game user đã biết:
@@ -43,6 +46,15 @@ def evaluate_popular(train, val, test, which="test", k=10, only_played=False) ->
     only_played=True: đáp án chỉ gồm game user đã mở (played = True)
     Output: dict điểm trung bình trên các user có đáp án
     """
+    # Accept the older notebook argument names for compatibility.
+    if split is not None:
+        which = split
+    if played_only_answers is not None:
+        only_played = played_only_answers
+
+    if which not in ("val", "test"):
+        raise ValueError("which must be 'val' or 'test'")
+
     ranking = popularity_ranking(train)
     seen_train = user_sets(train)
     seen_val = user_sets(val)
