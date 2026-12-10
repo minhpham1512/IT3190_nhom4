@@ -44,9 +44,24 @@ python -m src.io            # đọc 4 file thô → 7 bảng Parquet trong data
 python -m src.io items      # chỉ chạy một phần: items | reviews | games
 python -m src.check_keys    # đo tỉ lệ khớp khóa giữa các bảng
 python -m src.eda_overview  # tổng quan và độ thưa ma trận user × game
+python -m src.preprocess    # GĐ3: làm sạch, lọc k-core, ma trận tag, chia train/val/test → data/processed/
+python -m src.models.baseline  # GĐ4: chấm Random / Most Popular / Most Played trên test → reports/baseline_results.csv
 ```
 - Không bấm nút ▶ trên file trong `src/`: Python sẽ tìm module từ thư mục `src/` và báo lỗi `No module named 'src'`.
 - Các bảng trong `data/interim/` được mô tả từng cột ở [docs/data_dictionary.md](docs/data_dictionary.md).
+- Thứ tự bắt buộc: `src.io` → `src.preprocess` → `src.models.baseline`; mô hình và đánh giá chỉ đọc từ `data/processed/`.
+- Biểu đồ EDA nằm trong `notebooks/02_eda.ipynb`, hình lưu ở `reports/figures/`.
+
+Kết quả của `src.preprocess` trong `data/processed/`:
+
+| File | Nội dung |
+|---|---|
+| `games_clean.parquet` | 32.132 game: `price` dạng số, cờ `is_free`, `price_missing` |
+| `reviews_clean.parquet` | 58.431 review: `posted_date`, `year_imputed`, `helpful_yes/total/ratio` |
+| `user_items_clean.parquet` | 5.094.082 cặp (user, game) đã bỏ trùng và bỏ app không phải game |
+| `user_items_core.parquet` | Lọc k-core (k = 5): 4.926.719 cặp, 62.071 user, 9.162 game |
+| `game_tags.npz` + `_rows`/`_cols.parquet` | Ma trận multi-hot game × tag (CSR) kèm ánh xạ dòng/cột |
+| `train/val/test.parquet` | Chia ngẫu nhiên trong từng user 70/10/20 (seed 42), cột `score = 1 + log1p(phút)` |
 
 ## 4. Cấu trúc thư mục
 ```
@@ -54,7 +69,7 @@ data/raw/            file gốc .gz (tự tải, không lên git)
 data/interim/        bảng Parquet mới đọc, chưa làm sạch
 data/processed/      dữ liệu đã làm sạch, sẵn sàng cho mô hình
 notebooks/           notebook khám phá, đánh số 01_, 02_…
-src/                 code dùng lại: io.py, check_keys.py, (sau này) preprocess.py, split.py, metrics.py, models/
+src/                 code dùng lại: io.py, check_keys.py, eda_overview.py, preprocess.py, split.py, metrics.py, evaluate.py (bộ chấm dùng chung), models/ (baseline.py, sắp có KNN…)
 app/                 demo Streamlit
 reports/figures/     biểu đồ cho báo cáo và slide
 docs/                từ điển dữ liệu, ghi chú bài báo, tài liệu tham khảo
@@ -63,9 +78,9 @@ docs/                từ điển dữ liệu, ghi chú bài báo, tài liệu t
 ## 5. Phân vai
 | Vai | Phụ trách | Giai đoạn |
 |---|---|---|
-| A | Đọc dữ liệu, làm sạch | GĐ1, GĐ3 |
-| B | Phân tích khám phá (EDA) | GĐ2 |
-| C | Chia train/test, hàm đánh giá, baseline | GĐ3 (split), GĐ4 |
+| Minh | Đọc dữ liệu, làm sạch | GĐ1, GĐ3 |
+| Minh | Phân tích khám phá (EDA) | GĐ2 |
+| Duy | Chia train/test, hàm đánh giá, baseline | GĐ3 (split), GĐ4 |
 | D | Mô hình: KNN, content-based, luật kết hợp, K-means | GĐ5 |
 | E | Xếp hạng lại bằng học máy, demo | GĐ6, GĐ8 |
 
@@ -73,8 +88,8 @@ docs/                từ điển dữ liệu, ghi chú bài báo, tài liệu t
 - [x] **GĐ0** Chuẩn bị: đề tài, repo, môi trường, phân vai, dữ liệu, đọc bài báo (s01–s06)
 - [x] **GĐ1** Đọc dữ liệu thô, lưu Parquet, từ điển dữ liệu, tỉ lệ khớp khóa (s07–s11)
 - [x] **GĐ2** EDA: độ thưa, long-tail, phân bố giờ chơi, top game, thể loại/giá/năm (s12–s17)
-- [ ] **GĐ3** Làm sạch, lọc k-core, điểm tương tác từ giờ chơi, chia train/val/test (s18–s24)
-- [ ] **GĐ4** Hàm đánh giá (Precision/Recall/NDCG/HitRate@K, Coverage) và baseline (s25–s27)
+- [x] **GĐ3** Làm sạch, lọc k-core, điểm tương tác từ giờ chơi, chia train/val/test (s18–s24)
+- [x] **GĐ4** Hàm đánh giá (Precision/Recall/NDCG/HitRate@K, Coverage) và baseline Random / Most Popular / Most Played (s25–s27)
 - [ ] **GĐ5** Mô hình gợi ý: Item-KNN, User-KNN, content-based, luật kết hợp, K-means, hybrid (s28–s34)
 - [ ] **GĐ6** Xếp hạng lại bằng Random Forest, MLP, Naive Bayes (s35–s39)
 - [ ] **GĐ7** Đánh giá và so sánh (s40–s44)
