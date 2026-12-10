@@ -1,0 +1,3 @@
+model,config,weights,answer,precision,recall,ndcg,hit_rate,coverage,n_users
+Hybrid Weighted Score Fusion,user_060_item_030_cb_010,"{'user_knn': 0.6, 'item_knn': 0.3, 'content_based': 0.1}",all games,0.20887693125618986,0.2204672664675064,0.308934192964504,0.8271656651254209,0.08589827548570181,62071
+Hybrid Weighted Score Fusion,user_060_item_030_cb_010,"{'user_knn': 0.6, 'item_knn': 0.3, 'content_based': 0.1}",played games only,0.19394637030662065,0.25999919804244565,0.31444706522309823,0.8071119797273796,0.08142327002837808,60377
