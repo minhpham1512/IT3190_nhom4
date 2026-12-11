@@ -25,7 +25,7 @@ from src.evaluate import evaluate, make_eval_data
 from src.models.user_knn import UserKNN
 from src.models.item_knn import ItemKNN
 from src.models.content_based import ContentBased
-from src.tuning import TUNING_DIR, format_metrics, load_best, load_splits
+from src.tuning import TUNING_DIR, format_metrics, load_best, load_splits, save_recs
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -354,6 +354,7 @@ def main():
     test_cache = build_recommendation_cache(
         models, test_data_all["exclude"], {best_config: best_weights}
     )[best_config]
+    save_recs("hybrid", test_cache)
 
     test_rows = []
 

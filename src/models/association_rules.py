@@ -332,6 +332,7 @@ def main():
     rows = evaluate_test(
         model, train, val, test,
         {"model": "Association Rules", "variant": "AR-owned", **best},
+        save_as="association_rules",
     )
 
     output_path = root / "reports" / "association_rules_results.csv"

@@ -90,6 +90,38 @@ def recommend_all(model, exclude_by_user, k=TOP_K, batch_size=512):
     return recs
 
 
+RECS_DIR = PROCESSED / "test_recs"
+
+
+def save_recs(name, recs):
+    """Lưu top-k trên test của một mô hình → data/processed/test_recs/<name>.parquet.
+
+    GĐ7 (src/analysis.py) và demo đọc lại file này để phân tích theo nhóm user,
+    thiên lệch phổ biến, ví dụ định tính mà không phải fit lại mô hình.
+    Output: bảng dài user_id, rank (1..k), item_id (đều dạng chuỗi trừ rank)
+    """
+    rows = [
+        (str(user), rank, str(item))
+        for user, items in recs.items()
+        for rank, item in enumerate(items, start=1)
+    ]
+    df = pd.DataFrame(rows, columns=["user_id", "rank", "item_id"])
+    df["rank"] = df["rank"].astype("int16")
+    RECS_DIR.mkdir(parents=True, exist_ok=True)
+    path = RECS_DIR / f"{name}.parquet"
+    df.to_parquet(path, index=False)
+    print(f"Saved test recommendations: {path.relative_to(ROOT)}")
+
+
+def load_recs(name):
+    """Đọc lại kết quả save_recs → {user_id: list item_id theo thứ tự hạng}."""
+    path = RECS_DIR / f"{name}.parquet"
+    if not path.exists():
+        raise FileNotFoundError(f"Chưa có {path.relative_to(ROOT)}: chạy lại mô hình tương ứng.")
+    df = pd.read_parquet(path).sort_values(["user_id", "rank"])
+    return df.groupby("user_id", sort=False)["item_id"].agg(list).to_dict()
+
+
 def evaluate_recs(recs, eval_data, k=TOP_K):
     """Chấm một bộ gợi ý đã sinh sẵn bằng bộ chấm chung."""
     return evaluate(lambda user, exclude, kk: recs.get(user, [])[:kk], eval_data, k=k)
@@ -154,10 +186,11 @@ def load_best(name, params):
     return best_config(pd.read_csv(path), params)
 
 
-def evaluate_test(model, train, val, test, info):
+def evaluate_test(model, train, val, test, info, save_as=None):
     """Chấm mô hình cuối (fit trên train + val) trên test với hai cách chấm đáp án.
 
-    Input:  info - các cột mô tả thêm vào mỗi dòng, ví dụ {"model": "User-KNN", "n_neighbors": 50}
+    Input:  info    - các cột mô tả thêm vào mỗi dòng, ví dụ {"model": "User-KNN", "n_neighbors": 50}
+            save_as - (tùy chọn) tên file lưu top-k test cho GĐ7, xem save_recs
     Output: list 2 dòng kết quả ("all games", "played games only")
     """
     data_all = make_eval_data(train, val, test, which="test", only_played=False)
@@ -165,6 +198,8 @@ def evaluate_test(model, train, val, test, info):
 
     # Tập loại trừ giống nhau ở hai cách chấm → sinh gợi ý một lần.
     recs = recommend_all(model, data_all["exclude"])
+    if save_as is not None:
+        save_recs(save_as, recs)
 
     rows = []
     for answer, eval_data in [("all games", data_all), ("played games only", data_played)]:
