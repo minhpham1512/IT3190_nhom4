@@ -232,7 +232,8 @@ def main():
 
     # 2. Fit lại trên train + val với K đã chọn, chấm test một lần.
     model = UserKNN(**best).fit(train_val)
-    rows = evaluate_test(model, train, val, test, {"model": "User-KNN", **best})
+    rows = evaluate_test(model, train, val, test, {"model": "User-KNN", **best},
+                          save_as="user_knn")
 
     RESULTS.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows).to_csv(RESULTS, index=False)

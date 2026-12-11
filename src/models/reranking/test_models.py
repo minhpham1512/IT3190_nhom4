@@ -19,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.evaluate import make_eval_data
-from src.tuning import evaluate_recs, format_metrics, load_splits
+from src.tuning import evaluate_recs, format_metrics, load_splits, save_recs
 from src.models.reranking.build_dataset import fit_candidate_models
 from src.models.reranking.build_validation_dataset import generate_validation_dataset
 from src.models.reranking.evaluate_models import (
@@ -110,6 +110,8 @@ def main():
         model_name = chosen[target]
 
         result = evaluate_recs(recommendations[target][model_name], eval_data)
+        # reranker_all / reranker_played: mỗi nhãn một mô hình nên lưu riêng cho GĐ7.
+        save_recs(f"reranker_{target.removeprefix('label_')}", recommendations[target][model_name])
         rows.append({
             "model": "Reranker",
             "variant": model_name,

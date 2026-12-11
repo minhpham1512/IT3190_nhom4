@@ -12,6 +12,7 @@ from scipy.sparse import load_npz
 from sklearn.feature_extraction.text import TfidfTransformer
 
 from src.evaluate import evaluate, make_eval_data
+from src.tuning import save_recs
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -283,6 +284,7 @@ def main():
         eval_all["exclude"],
         k=TOP_K
     )
+    save_recs("content_based", model.recommendations)
 
     rows = []
 

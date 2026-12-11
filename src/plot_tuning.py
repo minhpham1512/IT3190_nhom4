@@ -12,6 +12,8 @@ Run from project root:
 
 from pathlib import Path
 
+import matplotlib
+matplotlib.use("Agg")  # chỉ lưu file PNG, không mở cửa sổ (máy không có Tk vẫn chạy được)
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd

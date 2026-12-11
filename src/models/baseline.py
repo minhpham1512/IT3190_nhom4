@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from src.evaluate import evaluate, make_eval_data
+from src.tuning import save_recs
 
 ROOT = Path(__file__).resolve().parents[2]   # src/models/baseline.py → lên 2 cấp là gốc repo
 PROCESSED = ROOT / "data" / "processed"
@@ -116,6 +117,14 @@ def main(fit_on: str = "train"):
             print(f"{name:13s} | {answer:15s} | "
                   + "  ".join(f"{m} {result[m]:.4f}" for m in
                               ("precision", "recall", "ndcg", "hit_rate", "coverage")))
+
+    if fit_on == "train_val":
+        # Lưu top-10 test cho GĐ7 (cùng tập loại trừ ở hai cách chấm → sinh một lần).
+        exclude = make_eval_data(train, val, test, which="test")["exclude"]
+        for name, build in models.items():
+            recommend = build()
+            save_recs(name.lower().replace(" ", "_"),
+                      {user: recommend(user, known, 10) for user, known in exclude.items()})
 
     out = RESULTS[fit_on]
     out.parent.mkdir(parents=True, exist_ok=True)

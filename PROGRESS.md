@@ -87,10 +87,15 @@
 - **Cảnh báo cho báo cáo**: reranker là mô hình duy nhất có điểm "tất cả game" cao hơn hẳn "chỉ game đã mở" (0,390 vs 0,337; các mô hình khác gần bằng nhau) → theo quy tắc GĐ5, một phần lợi thế đến từ học **hành vi sở hữu** (đặc trưng `item_play_rate`, `item_is_free` giúp đoán game miễn phí/tặng kèm có mà không chơi); với game đã mở reranker vẫn hơn hybrid +5,5% → báo cả hai cột, phân tích feature importance ở GĐ7
 - **Cảnh báo tương tự cho luật kết hợp**: sau tinh chỉnh, luật kết hợp đứng thứ 2 ở cột "tất cả game" (0,381, precision cao nhất 0,297) nhưng chỉ 0,295 ở cột "chỉ game đã mở", thua Hybrid 0,319, User-KNN 0,317, Item-KNN 0,300 → luật confidence cao chủ yếu là "có A thì có B" kiểu cùng series/DLC/bundle (mua kèm mà không chơi) → học hành vi sở hữu; kết luận về **sở thích** nên dựa vào cột "chỉ game đã mở"
 - Bảng so sánh cuối (test, `reports/final_comparison.csv`, NDCG tất cả game / chỉ game đã mở, coverage): Reranker RF 0,390 / 0,337, 26,9%; Luật kết hợp 0,381 / 0,295, 6,0%; Hybrid 0,313 / 0,319, 9,7%; User-KNN (K=200) 0,311 / 0,317, 5,1%; Item-KNN (K=10) 0,301 / 0,300, 19,7%; K-means (K=20) 0,239 / 0,243, 1,9%; Most Popular 0,219 / 0,224, 0,6%; Most Played 0,061; Content-based 0,056 (coverage 31,6%); Random 0,002
+## Hạn chế (gom cho báo cáo GĐ9)
+- User < 5 game bị k-core loại (s23: chỉ giữ 89,9% user) → bảng đánh giá không đo được nhóm này; nhóm nhỏ nhất đo được là user có 4–10 game đã biết (s42). Demo vẫn phục vụ user mới bằng Item-KNN / content-based / Most Popular.
+- Luật kết hợp: không thử support < 0,5% vì FP-Growth ở 0,5% đã mất ~1 giờ trên CPU.
+- Chia dữ liệu ngẫu nhiên trong từng user (70/10/20) vì không có thời điểm mua → đánh giá "đoán phần thư viện bị giấu", không phải "đoán game sẽ mua tiếp"; kết quả có thể lạc quan hơn đánh giá theo thời gian.
+- Game 2017+ gần như không ai sở hữu (s16c: 1,6%) → mô hình cộng tác không gợi ý được, chỉ content-based làm được (item cold start); test cũng không chứa game mới nên không đo được khả năng này.
+- Phản hồi ngầm: ô 0 là "chưa quan sát" chứ không phải "không thích" → Precision@K thấp chưa chắc mô hình tệ; sở hữu ≠ thích (game miễn phí, tặng kèm), vì vậy luôn báo thêm cột "chỉ game đã mở".
+- `play_rate` dùng để lọc app không phải game (s21b) và k-core tính trên toàn bộ dữ liệu trước khi chia → rò rỉ rất nhỏ (chỉ dùng số đếm, không làm đặc trưng mô hình).
+- Kết quả dựng lại trên Python 3.13 (máy nhóm dùng 3.14.7), cùng phiên bản thư viện, ra đúng từng số cũ.
+
 ## Câu hỏi còn mở
 - Môn yêu cầu nộp `readme.txt`: khi nộp, chép từ `README.md` (README.md dùng cho GitHub, cập nhật trong quá trình làm)
-- Tập ứng viên khi đánh giá: đã làm theo đề xuất trong `evaluate.py` (chỉ game có trong train, coverage chia cho số game train); demo có thể bật gợi ý game mới (item cold start, lợi thế của content-based) → báo bạn C
-- Thư mục rỗng không được git theo dõi → cần file `.gitkeep` để đồng đội clone về vẫn có đủ thư mục
-- Ngưỡng k-core: PR #3 của bạn C dùng `k_user=10`, code hiện tại dùng 5 (s23) → cả nhóm chốt một con số trước khi chạy baseline
-- Khi đánh giá, game 0 phút trong test (~35%) có tính là "đúng" không? Tính cả = đo dự đoán sở hữu; chỉ tính `played == True` = đo dự đoán game thật sự chơi → baseline đã báo cả hai (thứ hạng không đổi); chốt với bạn C cách nào làm số chính trong báo cáo
-- Báo bạn C: `evaluate_popular` trong `baseline.py` đã thay bằng `evaluate()` chung ở `src/evaluate.py`, file chuyển sang `src/models/`
+- Demo có bật gợi ý game mới (item cold start, lợi thế của content-based); chấm offline vẫn chỉ xếp hạng game có trong train (`evaluate.py`) → ghi rõ hai phạm vi này trong báo cáo

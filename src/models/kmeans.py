@@ -254,7 +254,8 @@ def main():
         **best,
     ).fit(train_val)
 
-    rows = evaluate_test(final_model, train, val, test, {"model": "K-means", **best})
+    rows = evaluate_test(final_model, train, val, test, {"model": "K-means", **best},
+                          save_as="kmeans")
 
     REPORTS.mkdir(parents=True, exist_ok=True)
     results_path = REPORTS / "kmeans_results.csv"
