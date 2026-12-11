@@ -62,18 +62,8 @@ class ContentBased:
 
         print(f"Tag matrix shape: {tag_matrix.shape}")
 
-        print("Building TF-IDF game vectors...")
-
-        transformer = TfidfTransformer()
-        full_tfidf = transformer.fit_transform(tag_matrix).tocsr()
-
         # Only use games available in the training catalog.
         self.item_ids = np.sort(train["item_id"].unique())
-
-        self.item_to_idx = {
-            item_id: idx
-            for idx, item_id in enumerate(self.item_ids)
-        }
 
         tag_row_indices = []
         valid_item_ids = []
@@ -92,7 +82,13 @@ class ContentBased:
             for idx, item_id in enumerate(self.item_ids)
         }
 
-        self.item_tfidf = full_tfidf[tag_row_indices].tocsr()
+        # IDF chỉ học trên game của tập fit (chống rò rỉ: mọi thứ "học" chỉ fit trên train).
+        print("Building TF-IDF game vectors...")
+
+        transformer = TfidfTransformer()
+        self.item_tfidf = transformer.fit_transform(
+            tag_matrix[tag_row_indices]
+        ).tocsr()
 
         print(
             f"Games with tags in train catalog: "

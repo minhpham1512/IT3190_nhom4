@@ -14,7 +14,7 @@ FILES = [
     "content_based_results.csv",
     "association_rules_results.csv",
     "kmeans_results.csv",
-    "hybrid_score_optimize_results.csv",
+    "hybrid_score_results.csv",
 ]
 
 METRICS = [

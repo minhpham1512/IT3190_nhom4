@@ -181,6 +181,49 @@ class AssociationRules:
 
 
 
+RULE_COLUMNS = [
+    "antecedent_item",
+    "consequent_item",
+    "support",
+    "confidence",
+    "lift",
+]
+
+
+def save_rules(rules, root, top_n=50):
+    """Lưu luật kết hợp.
+
+    - Toàn bộ luật (hàng chục nghìn dòng) → data/processed/association_rules.parquet (không lên git).
+    - top_n luật lift cao nhất kèm tên game → reports/association_rules_top50.csv,
+      làm ví dụ "người có A thường có B" cho báo cáo và demo.
+    """
+    rules = rules[RULE_COLUMNS].copy()
+    for column in ("antecedent_item", "consequent_item"):
+        rules[column] = rules[column].astype(str)
+
+    full_path = root / "data" / "processed" / "association_rules.parquet"
+    full_path.parent.mkdir(parents=True, exist_ok=True)
+    rules.to_parquet(full_path, index=False)
+
+    # Tên game lấy từ file thư viện (đủ cho mọi game user sở hữu; steam_games thiếu một số id).
+    items = pd.read_parquet(root / "data" / "interim" / "items.parquet")
+    name_of = dict(zip(items["item_id"].astype(str), items["item_name"]))
+
+    top = rules.sort_values(
+        ["lift", "confidence", "support"],
+        ascending=False,
+    ).head(top_n)
+    top.insert(1, "antecedent_name", top["antecedent_item"].map(name_of))
+    top.insert(3, "consequent_name", top["consequent_item"].map(name_of))
+
+    top_path = root / "reports" / f"association_rules_top{top_n}.csv"
+    top_path.parent.mkdir(parents=True, exist_ok=True)
+    top.to_csv(top_path, index=False)
+
+    print("\nSaved rules to:", full_path)
+    print("Saved top rules to:", top_path)
+
+
 def main():
     root = Path(__file__).resolve().parents[2]
 
@@ -220,20 +263,7 @@ def main():
     model.fit(train_val)
 
     # Save final association rules.
-    rules_path = root / "reports" / "association_rules.csv"
-    rules_path.parent.mkdir(parents=True, exist_ok=True)
-
-    model.rules[
-        [
-            "antecedent_item",
-            "consequent_item",
-            "support",
-            "confidence",
-            "lift",
-        ]
-    ].to_csv(rules_path, index=False)
-
-    print("\nSaved rules to:", rules_path)
+    save_rules(model.rules, root)
     print("Number of rules:", len(model.rules))
 
     # Evaluate on test data.

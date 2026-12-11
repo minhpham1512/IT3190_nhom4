@@ -16,10 +16,11 @@ Ghi lại mọi dữ liệu, bài báo, thư viện và mã nguồn tái sử d�
 | pyarrow | 26.0.1 | qua `pandas.read_parquet` / `to_parquet` | đọc/ghi Parquet trong `data/interim/` |
 | numpy | 2.5.5 | `src/eda_overview.py`, `src/preprocess.py`, `src/split.py`, notebook | tính toán mảng, bin thang log, `log1p`, xáo ngẫu nhiên `default_rng(42)` |
 | scipy | 1.18.1 | `src/eda_overview.py`, `src/preprocess.py` | ma trận thưa `scipy.sparse.csr_matrix` user × game, game × tag (`save_npz`) |
-| matplotlib | 3.11.2 | `notebooks/02_eda.ipynb` | vẽ biểu đồ lưu vào `reports/figures/` |
+| matplotlib | 3.11.2 | `notebooks/02_eda.ipynb`, `src/plot_results.py` | vẽ biểu đồ lưu vào `reports/figures/` (EDA và so sánh mô hình) |
 | ipykernel | 7.4.0 | notebook | chạy notebook bằng Python của `.venv` trong VS Code |
-| scikit-learn | 1.9.1 | `src/preprocess.py` | `MultiLabelBinarizer` mã hóa multi-hot genres + tags (s22); (dự kiến) TF-IDF, KNN, K-means, Random Forest, MLP, Naive Bayes |
-| mlxtend | 0.25.0 | chưa dùng | (dự kiến) Apriori / FP-Growth |
+| scikit-learn | 1.9.1 | `src/preprocess.py`, `src/models/`, `src/models/reranking/` | `MultiLabelBinarizer` mã hóa multi-hot genres + tags (s22); `NearestNeighbors(metric="cosine", algorithm="brute")` tìm láng giềng trong `user_knn.py`, `item_knn.py` (L7); `TfidfTransformer` + `normalize` cho vector tag và hồ sơ user trong `content_based.py`; `MiniBatchKMeans` phân cụm user trong `kmeans.py` (L4–5); `RandomForestClassifier` (L8), `MLPClassifier` + `StandardScaler` trong `Pipeline` (L10), `GaussianNB` (L9) xếp hạng lại trong `reranking/train_models.py` |
+| mlxtend | 0.25.0 | `src/models/association_rules.py` | `fpgrowth` khai thác tập phổ biến, `association_rules` sinh luật A → B (L12) |
+| joblib | 1.6.0 | `src/models/reranking/train_models.py`, `evaluate_models.py` | lưu/đọc mô hình reranker đã huấn luyện (`models/reranking/*.joblib`); cài kèm scikit-learn |
 | seaborn | 0.13.2 | chưa dùng | (dự kiến) biểu đồ thống kê |
 | streamlit | 1.67.0 | chưa dùng | (dự kiến) demo GĐ8 |
 

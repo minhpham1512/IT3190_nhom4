@@ -323,13 +323,13 @@ def main():
         index=False,
     )
 
-    # Save final user-to-cluster assignments.
-    clusters_path = REPORTS / "kmeans_user_clusters.csv"
+    # Save final user-to-cluster assignments (62k dòng → data/, không lên git).
+    clusters_path = PROCESSED / "kmeans_user_clusters.parquet"
 
     pd.DataFrame({
-        "user_id": final_model.user_ids,
+        "user_id": final_model.user_ids.astype(str),
         "cluster_id": final_model.labels,
-    }).to_csv(
+    }).to_parquet(
         clusters_path,
         index=False,
     )

@@ -10,12 +10,17 @@ import shutil
 import numpy as np
 import pandas as pd
 
+from src.models.hybrid_score import N_CANDIDATES
+
 
 ROOT = Path(__file__).resolve().parents[3]
 PROCESSED = ROOT / "data" / "processed"
 
 INPUT_DIR = PROCESSED / "reranking_train"
 OUTPUT_DIR = PROCESSED / "reranking_train_features"
+
+# Hợp ứng viên của 3 mô hình có tối đa 3 * N_CANDIDATES game.
+MAX_HYBRID_RANK = 3 * N_CANDIDATES
 
 SCORE_COLUMNS = [
     "user_knn_score",
@@ -69,8 +74,8 @@ def add_features(data):
 
     # --------------------------------------------------
     # 1. Rank strength
-    # Model ranks: 1-100, 101 means absent.
-    # Hybrid rank: 1-300 over the union candidate pool.
+    # Model ranks: 1..N_CANDIDATES, N_CANDIDATES + 1 means absent.
+    # Hybrid rank: 1..3 * N_CANDIDATES over the union candidate pool.
     # --------------------------------------------------
 
     for rank_col in [
@@ -85,13 +90,13 @@ def add_features(data):
         )
 
         result[feature_name] = (
-            (101 - data[rank_col].astype(np.float32))
-            / 100.0
+            (N_CANDIDATES + 1 - data[rank_col].astype(np.float32))
+            / N_CANDIDATES
         ).clip(0.0, 1.0)
 
     result["hybrid_rank_strength"] = (
-        (300 - data["hybrid_rank"].astype(np.float32))
-        / 299.0
+        (MAX_HYBRID_RANK - data["hybrid_rank"].astype(np.float32))
+        / (MAX_HYBRID_RANK - 1)
     ).clip(0.0, 1.0)
     
     # --------------------------------------------------
@@ -99,15 +104,15 @@ def add_features(data):
     # --------------------------------------------------
 
     result["user_knn_present"] = (
-        data["user_knn_rank"] <= 100
+        data["user_knn_rank"] <= N_CANDIDATES
     ).astype(np.float32)
 
     result["item_knn_present"] = (
-        data["item_knn_rank"] <= 100
+        data["item_knn_rank"] <= N_CANDIDATES
     ).astype(np.float32)
 
     result["content_present"] = (
-        data["content_rank"] <= 100
+        data["content_rank"] <= N_CANDIDATES
     ).astype(np.float32)
 
     # --------------------------------------------------
@@ -119,9 +124,9 @@ def add_features(data):
     )
 
     present = np.column_stack([
-        data["user_knn_rank"].to_numpy() <= 100,
-        data["item_knn_rank"].to_numpy() <= 100,
-        data["content_rank"].to_numpy() <= 100,
+        data["user_knn_rank"].to_numpy() <= N_CANDIDATES,
+        data["item_knn_rank"].to_numpy() <= N_CANDIDATES,
+        data["content_rank"].to_numpy() <= N_CANDIDATES,
     ])
 
     masked_scores = np.where(

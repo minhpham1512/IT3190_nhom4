@@ -16,7 +16,7 @@ import pandas as pd
 from sklearn import set_config
 from src.evaluate import user_sets
 
-from src.models.hybrid_score_optimize import (
+from src.models.hybrid_score import (
     BATCH_SIZE,
     N_CANDIDATES,
     BEST_WEIGHTS,

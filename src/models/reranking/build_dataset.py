@@ -15,7 +15,7 @@ from src.models.user_knn import UserKNN
 from src.models.item_knn import ItemKNN
 from src.models.content_based import ContentBased
 
-from src.models.hybrid_score_optimize import (
+from src.models.hybrid_score import (
     BATCH_SIZE,
     N_CANDIDATES,
     N_NEIGHBORS,

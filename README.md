@@ -46,18 +46,19 @@ python -m src.check_keys    # đo tỉ lệ khớp khóa giữa các bảng
 python -m src.eda_overview  # tổng quan và độ thưa ma trận user × game
 python -m src.preprocess    # GĐ3: làm sạch, lọc k-core, ma trận tag, chia train/val/test → data/processed/
 python -m src.models.baseline  # GĐ4: chấm Random / Most Popular / Most Played trên test → reports/baseline_results.csv
-# GĐ5: Các mô hình gợi ý cơ sở 
+# GĐ5: các mô hình gợi ý (fit trên train + val, chấm test) → reports/<tên>_results.csv
 python -m src.models.user_knn
 python -m src.models.item_knn
 python -m src.models.content_based
-python -m src.models.association_rules
-python -m src.models.kmeans
-# GĐ5: chấm Random / Most Popular / Most Played trên test + val → reports/baseline_results_final.csv
-python -m src.models.baseline_final 
-# GĐ5: Hybrid Weighted Score Fusion
+python -m src.models.association_rules    # luật đầy đủ → data/processed/, top 50 luật → reports/association_rules_top50.csv
+python -m src.models.kmeans               # cụm của từng user → data/processed/kmeans_user_clusters.parquet
+# GĐ5: baseline fit trên train + val như các mô hình trên → reports/baseline_results_final.csv
+python -m src.models.baseline --fit-on train_val
+# GĐ5: Hybrid Weighted Score Fusion (chọn trọng số trên val, chấm test một lần)
 python -m src.models.hybrid_score
-# GĐ5: Hybrid Weighted Score Fusion Optimize Version
-python -m src.models.hybrid_score_optimize
+# GĐ5: gộp kết quả và vẽ biểu đồ so sánh → reports/final_comparison*.csv, reports/figures/
+python -m src.compare_results
+python -m src.plot_results
 # GĐ6: Tạo dữ liệu huấn luyện cho Reranker
 python -m src.models.reranking.build_dataset
 python -m src.models.reranking.features # Trích xuất đặc trưng
@@ -87,6 +88,7 @@ Kết quả của GĐ6 được lưu tại:
 - data/processed/reranking_validation/: candidate Validation.
 - data/processed/reranking_validation_features/: đặc trưng Validation.
 - reports/reranking/: kết quả huấn luyện và đánh giá.
+- Lưu ý: kết quả GĐ6 hiện có được tạo khi Content-Based còn fit TF-IDF trên toàn bộ game; cần chạy lại GĐ6 để khớp với bản hiện tại (IDF chỉ fit trên game của tập fit).
 
 ## 4. Cấu trúc thư mục
 ```
@@ -107,11 +109,15 @@ IT3190_nhom4/
 │   ├── split.py
 │   ├── metrics.py
 │   ├── evaluate.py
+│   ├── compare_results.py               # gộp kết quả các mô hình thành bảng so sánh
+│   ├── plot_results.py                  # vẽ biểu đồ so sánh
 │   └── models/
-│       ├── baseline.py
+│       ├── baseline.py                   # Random / Most Popular / Most Played (--fit-on train | train_val)
 │       ├── user_knn.py
 │       ├── item_knn.py
 │       ├── content_based.py
+│       ├── association_rules.py
+│       ├── kmeans.py
 │       ├── hybrid_score.py
 │       └── reranking/
 │           ├── build_dataset.py
