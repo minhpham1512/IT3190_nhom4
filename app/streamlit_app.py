@@ -490,7 +490,7 @@ def page_new_user():
 def main():
     st.set_page_config(page_title="Gợi ý game Steam – nhóm 4", page_icon="🎮", layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
-    st.markdown('<div class="hero"><h1>Hôm nay chơi gì?</h1>'
+    st.markdown('<div class="hero"><h1>SteamLit - Game chơi hôm nay</h1>'
                 "<p>Gợi ý 10 game bạn chưa có, dựa trên thư viện và giờ chơi của hơn 62.000 người chơi Steam.</p>"
                 "</div>", unsafe_allow_html=True)
     mode = st.sidebar.radio("Chế độ", ["Người chơi có sẵn", "Người chơi mới"],
