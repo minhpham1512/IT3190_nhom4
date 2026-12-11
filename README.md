@@ -65,7 +65,24 @@ python -m src.models.reranking.features # Trích xuất đặc trưng
 python -m src.models.reranking.train_models # Huấn luyện các mô hình Reranking
 python -m src.models.reranking.build_validation_dataset # Tạo candidate pool và feature cho Validation
 python -m src.models.reranking.evaluate_models # Đánh giá các mô hình Reranking trên Validation
+python -m src.models.reranking.test_models     # Chấm reranker tốt nhất trên test một lần → reports/reranking_results.csv
+# Bảng so sánh cuối và hình (chạy lại sau khi mọi mô hình xong)
+python -m src.compare_results   # → reports/final_comparison.csv
+python -m src.plot_results      # → reports/figures/all_*.png, played_*.png
+python -m src.plot_tuning       # → reports/figures/s41_*.png, s43_ndcg_vs_coverage.png
+# GĐ7: phân tích từ top-10 test đã lưu (không fit lại mô hình)
+python -m src.analysis          # tất cả; hoặc: groups | popularity | examples | importance
 ```
+- Mỗi mô hình khi chấm test lưu top-10 của mọi user vào `data/processed/test_recs/<mô hình>.parquet`;
+  `src.analysis` (GĐ7) và demo đọc lại các file này nên phải chạy mô hình trước.
+
+### Demo (GĐ8)
+```powershell
+streamlit run app/streamlit_app.py
+```
+- **User có sẵn**: chọn user theo nhóm số game, xem thư viện và top-10 của từng mô hình (đúng danh sách đã chấm test), game trúng đáp án được đánh dấu ✓ / ▶.
+- **User mới**: tự chọn vài game → Item-KNN, Content-based hoặc Most Popular; bật "game mới" để content-based gợi ý cả game chưa ai sở hữu (item cold start).
+- Mỗi gợi ý kèm lý do: luật "người có A thường có B", game giống trong thư viện (Item-KNN), tag trùng.
 - Không bấm nút ▶ trên file trong `src/`: Python sẽ tìm module từ thư mục `src/` và báo lỗi `No module named 'src'`.
 - Các bảng trong `data/interim/` được mô tả từng cột ở [docs/data_dictionary.md](docs/data_dictionary.md).
 - Thứ tự bắt buộc: `src.io` → `src.preprocess` → `src.models.baseline`; mô hình và đánh giá chỉ đọc từ `data/processed/`.
@@ -88,7 +105,6 @@ Kết quả của GĐ6 được lưu tại:
 - data/processed/reranking_validation/: candidate Validation.
 - data/processed/reranking_validation_features/: đặc trưng Validation.
 - reports/reranking/: kết quả huấn luyện và đánh giá.
-- Lưu ý: kết quả GĐ6 hiện có được tạo khi Content-Based còn fit TF-IDF trên toàn bộ game; cần chạy lại GĐ6 để khớp với bản hiện tại (IDF chỉ fit trên game của tập fit).
 
 ## 4. Cấu trúc thư mục
 ```
@@ -97,6 +113,7 @@ IT3190_nhom4/
 │   ├── raw/                              # Dữ liệu gốc .gz
 │   ├── interim/                          # Dữ liệu Parquet sau khi đọc
 │   └── processed/                        # Dữ liệu đã làm sạch và chia tập
+│       ├── test_recs/                     # Top-10 test của từng mô hình (GĐ7, demo)
 │       ├── reranking_train/               # Candidate huấn luyện Reranker
 │       ├── reranking_validation/          # Candidate Validation
 │       └── reranking_validation_features/ # Features Validation
@@ -109,8 +126,11 @@ IT3190_nhom4/
 │   ├── split.py
 │   ├── metrics.py
 │   ├── evaluate.py
+│   ├── tuning.py                        # tinh chỉnh trên val, chấm test, lưu top-10 test
 │   ├── compare_results.py               # gộp kết quả các mô hình thành bảng so sánh
 │   ├── plot_results.py                  # vẽ biểu đồ so sánh
+│   ├── plot_tuning.py                   # vẽ đường tinh chỉnh trên val (s41)
+│   ├── analysis.py                      # GĐ7: theo nhóm user, thiên lệch phổ biến, ví dụ, feature importance
 │   └── models/
 │       ├── baseline.py                   # Random / Most Popular / Most Played (--fit-on train | train_val)
 │       ├── user_knn.py
@@ -124,7 +144,8 @@ IT3190_nhom4/
 │           ├── features.py
 │           ├── train_models.py
 │           ├── build_validation_dataset.py
-│           └── evaluate_models.py
+│           ├── evaluate_models.py
+│           └── test_models.py
 │
 ├── models/
 │   └── reranking/                        # Các mô hình Reranking đã huấn luyện
@@ -134,7 +155,8 @@ IT3190_nhom4/
 │   └── reranking/                        # Kết quả huấn luyện và đánh giá Reranker
 │
 ├── notebooks/                            # Notebook khám phá dữ liệu
-├── app/                                  # Demo Streamlit
+├── app/
+│   └── streamlit_app.py                  # Demo Streamlit (GĐ8)
 ├── docs/                                 # Tài liệu và từ điển dữ liệu
 ├── requirements.txt
 ├── .gitignore
