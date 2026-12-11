@@ -1,8 +1,13 @@
 """s26–s27: ba baseline Random, Most Popular, Most Played.
 
-Mọi thứ "học" (độ phổ biến, giờ chơi) chỉ tính trên train.
-Chạy: python -m src.models.baseline   (từ thư mục gốc repo)
+Mọi thứ "học" (độ phổ biến, giờ chơi, danh mục game của Random) chỉ tính trên dữ liệu fit,
+luôn chấm trên test.
+Chạy (từ thư mục gốc repo):
+    python -m src.models.baseline                     # GĐ4: fit trên train → reports/baseline_results.csv
+    python -m src.models.baseline --fit-on train_val  # bảng cuối: fit trên train + val như các mô hình GĐ5
+                                                      #   → reports/baseline_results_final.csv
 """
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +17,10 @@ from src.evaluate import evaluate, make_eval_data
 
 ROOT = Path(__file__).resolve().parents[2]   # src/models/baseline.py → lên 2 cấp là gốc repo
 PROCESSED = ROOT / "data" / "processed"
-RESULTS = ROOT / "reports" / "baseline_results.csv"
+RESULTS = {   # dữ liệu fit → file kết quả
+    "train": ROOT / "reports" / "baseline_results.csv",
+    "train_val": ROOT / "reports" / "baseline_results_final.csv",
+}
 
 
 def popularity_ranking(train: pd.DataFrame) -> list:
@@ -84,15 +92,18 @@ def make_random_recommender(items: list, seed: int = 42):
     return recommend
 
 
-def main():
+def main(fit_on: str = "train"):
+    """fit_on="train" (GĐ4) hoặc "train_val" (so với các mô hình GĐ5, vốn fit lại trên train + val)."""
     train, val, test = (pd.read_parquet(PROCESSED / f"{name}.parquet")
                         for name in ("train", "val", "test"))
-    catalog = sorted(train["item_id"].unique())
+    fit_data = train if fit_on == "train" else pd.concat([train, val], ignore_index=True)
+    print(f"Fit trên {fit_on}: {len(fit_data):,} tương tác")
+    catalog = sorted(fit_data["item_id"].unique())
 
     models = {
         "Random": lambda: make_random_recommender(catalog, seed=42),
-        "Most Popular": lambda: make_ranking_recommender(popularity_ranking(train)),
-        "Most Played": lambda: make_ranking_recommender(playtime_ranking(train)),
+        "Most Popular": lambda: make_ranking_recommender(popularity_ranking(fit_data)),
+        "Most Played": lambda: make_ranking_recommender(playtime_ranking(fit_data)),
     }
 
     rows = []
@@ -106,10 +117,14 @@ def main():
                   + "  ".join(f"{m} {result[m]:.4f}" for m in
                               ("precision", "recall", "ndcg", "hit_rate", "coverage")))
 
-    RESULTS.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(rows).to_csv(RESULTS, index=False)
-    print(f"Đã lưu {RESULTS.relative_to(ROOT)}")
+    out = RESULTS[fit_on]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_csv(out, index=False)
+    print(f"Đã lưu {out.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Chấm 3 baseline trên test")
+    parser.add_argument("--fit-on", choices=list(RESULTS), default="train",
+                        help="dữ liệu để tính độ phổ biến / giờ chơi (mặc định: train)")
+    main(parser.parse_args().fit_on)

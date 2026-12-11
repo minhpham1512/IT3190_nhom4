@@ -46,6 +46,25 @@ python -m src.check_keys    # đo tỉ lệ khớp khóa giữa các bảng
 python -m src.eda_overview  # tổng quan và độ thưa ma trận user × game
 python -m src.preprocess    # GĐ3: làm sạch, lọc k-core, ma trận tag, chia train/val/test → data/processed/
 python -m src.models.baseline  # GĐ4: chấm Random / Most Popular / Most Played trên test → reports/baseline_results.csv
+# GĐ5: các mô hình gợi ý (fit trên train + val, chấm test) → reports/<tên>_results.csv
+python -m src.models.user_knn
+python -m src.models.item_knn
+python -m src.models.content_based
+python -m src.models.association_rules    # luật đầy đủ → data/processed/, top 50 luật → reports/association_rules_top50.csv
+python -m src.models.kmeans               # cụm của từng user → data/processed/kmeans_user_clusters.parquet
+# GĐ5: baseline fit trên train + val như các mô hình trên → reports/baseline_results_final.csv
+python -m src.models.baseline --fit-on train_val
+# GĐ5: Hybrid Weighted Score Fusion (chọn trọng số trên val, chấm test một lần)
+python -m src.models.hybrid_score
+# GĐ5: gộp kết quả và vẽ biểu đồ so sánh → reports/final_comparison*.csv, reports/figures/
+python -m src.compare_results
+python -m src.plot_results
+# GĐ6: Tạo dữ liệu huấn luyện cho Reranker
+python -m src.models.reranking.build_dataset
+python -m src.models.reranking.features # Trích xuất đặc trưng
+python -m src.models.reranking.train_models # Huấn luyện các mô hình Reranking
+python -m src.models.reranking.build_validation_dataset # Tạo candidate pool và feature cho Validation
+python -m src.models.reranking.evaluate_models # Đánh giá các mô hình Reranking trên Validation
 ```
 - Không bấm nút ▶ trên file trong `src/`: Python sẽ tìm module từ thư mục `src/` và báo lỗi `No module named 'src'`.
 - Các bảng trong `data/interim/` được mô tả từng cột ở [docs/data_dictionary.md](docs/data_dictionary.md).
@@ -63,25 +82,76 @@ Kết quả của `src.preprocess` trong `data/processed/`:
 | `game_tags.npz` + `_rows`/`_cols.parquet` | Ma trận multi-hot game × tag (CSR) kèm ánh xạ dòng/cột |
 | `train/val/test.parquet` | Chia ngẫu nhiên trong từng user 70/10/20 (seed 42), cột `score = 1 + log1p(phút)` |
 
+Kết quả của GĐ6 được lưu tại:
+- models/reranking/: các mô hình đã huấn luyện.
+- data/processed/reranking_train/: dữ liệu candidate huấn luyện.
+- data/processed/reranking_validation/: candidate Validation.
+- data/processed/reranking_validation_features/: đặc trưng Validation.
+- reports/reranking/: kết quả huấn luyện và đánh giá.
+- Lưu ý: kết quả GĐ6 hiện có được tạo khi Content-Based còn fit TF-IDF trên toàn bộ game; cần chạy lại GĐ6 để khớp với bản hiện tại (IDF chỉ fit trên game của tập fit).
+
 ## 4. Cấu trúc thư mục
 ```
-data/raw/            file gốc .gz (tự tải, không lên git)
-data/interim/        bảng Parquet mới đọc, chưa làm sạch
-data/processed/      dữ liệu đã làm sạch, sẵn sàng cho mô hình
-notebooks/           notebook khám phá, đánh số 01_, 02_…
-src/                 code dùng lại: io.py, check_keys.py, eda_overview.py, preprocess.py, split.py, metrics.py, evaluate.py (bộ chấm dùng chung), models/ (baseline.py, sắp có KNN…)
-app/                 demo Streamlit
-reports/figures/     biểu đồ cho báo cáo và slide
-docs/                từ điển dữ liệu, ghi chú bài báo, tài liệu tham khảo
+IT3190_nhom4/
+├── data/
+│   ├── raw/                              # Dữ liệu gốc .gz
+│   ├── interim/                          # Dữ liệu Parquet sau khi đọc
+│   └── processed/                        # Dữ liệu đã làm sạch và chia tập
+│       ├── reranking_train/               # Candidate huấn luyện Reranker
+│       ├── reranking_validation/          # Candidate Validation
+│       └── reranking_validation_features/ # Features Validation
+│
+├── src/
+│   ├── io.py
+│   ├── check_keys.py
+│   ├── eda_overview.py
+│   ├── preprocess.py
+│   ├── split.py
+│   ├── metrics.py
+│   ├── evaluate.py
+│   ├── compare_results.py               # gộp kết quả các mô hình thành bảng so sánh
+│   ├── plot_results.py                  # vẽ biểu đồ so sánh
+│   └── models/
+│       ├── baseline.py                   # Random / Most Popular / Most Played (--fit-on train | train_val)
+│       ├── user_knn.py
+│       ├── item_knn.py
+│       ├── content_based.py
+│       ├── association_rules.py
+│       ├── kmeans.py
+│       ├── hybrid_score.py
+│       └── reranking/
+│           ├── build_dataset.py
+│           ├── features.py
+│           ├── train_models.py
+│           ├── build_validation_dataset.py
+│           └── evaluate_models.py
+│
+├── models/
+│   └── reranking/                        # Các mô hình Reranking đã huấn luyện
+│
+├── reports/
+│   ├── figures/                          # Biểu đồ EDA và kết quả đánh giá
+│   └── reranking/                        # Kết quả huấn luyện và đánh giá Reranker
+│
+├── notebooks/                            # Notebook khám phá dữ liệu
+├── app/                                  # Demo Streamlit
+├── docs/                                 # Tài liệu và từ điển dữ liệu
+├── requirements.txt
+├── .gitignore
+└── README.md
 ```
-
+Lưu ý:
+- data/raw/, data/interim/, data/processed/ chứa dữ liệu và các file trung gian, không commit dữ liệu lớn lên Git.
+- models/reranking/ chứa các mô hình đã huấn luyện.
+- reports/ lưu kết quả đánh giá, bảng CSV và biểu đồ phục vụ báo cáo.
+- Các thư mục có thể chứa thêm file hoặc thư mục con ngoài danh sách minh họa trên.
 ## 5. Phân vai
 | Vai | Phụ trách | Giai đoạn |
 |---|---|---|
 | Minh | Đọc dữ liệu, làm sạch | GĐ1, GĐ3 |
 | Minh | Phân tích khám phá (EDA) | GĐ2 |
 | Duy | Chia train/test, hàm đánh giá, baseline | GĐ3 (split), GĐ4 |
-| D | Mô hình: KNN, content-based, luật kết hợp, K-means | GĐ5 |
+| Thành | Mô hình: KNN, content-based, luật kết hợp, K-means | GĐ5 |
 | E | Xếp hạng lại bằng học máy, demo | GĐ6, GĐ8 |
 
 ## 6. Lộ trình và tiến độ
@@ -90,8 +160,8 @@ docs/                từ điển dữ liệu, ghi chú bài báo, tài liệu t
 - [x] **GĐ2** EDA: độ thưa, long-tail, phân bố giờ chơi, top game, thể loại/giá/năm (s12–s17)
 - [x] **GĐ3** Làm sạch, lọc k-core, điểm tương tác từ giờ chơi, chia train/val/test (s18–s24)
 - [x] **GĐ4** Hàm đánh giá (Precision/Recall/NDCG/HitRate@K, Coverage) và baseline Random / Most Popular / Most Played (s25–s27)
-- [ ] **GĐ5** Mô hình gợi ý: Item-KNN, User-KNN, content-based, luật kết hợp, K-means, hybrid (s28–s34)
-- [ ] **GĐ6** Xếp hạng lại bằng Random Forest, MLP, Naive Bayes (s35–s39)
+- [x] **GĐ5** Mô hình gợi ý: Item-KNN, User-KNN, content-based, luật kết hợp, K-means, hybrid (s28–s34)
+- [x] **GĐ6** Xếp hạng lại bằng Random Forest, MLP, Naive Bayes (s35–s39)
 - [ ] **GĐ7** Đánh giá và so sánh (s40–s44)
 - [ ] **GĐ8** Demo Streamlit (s45–s48)
 - [ ] **GĐ9** Báo cáo và slide (s49–s54)
