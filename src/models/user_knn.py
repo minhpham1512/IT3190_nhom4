@@ -11,14 +11,75 @@ import pandas as pd
 from scipy.sparse import csr_matrix
 from sklearn.neighbors import NearestNeighbors
 
-from src.evaluate import evaluate, make_eval_data
+from src.evaluate import make_eval_data
+from src.tuning import evaluate_test, load_splits, run_grid
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PROCESSED = ROOT / "data" / "processed"
 RESULTS = ROOT / "reports" / "user_knn_results.csv"
 
-N_NEIGHBORS = 100
+# Lưới số láng giềng K chấm trên val (L7 – KNN).
+K_GRID = [10, 25, 50, 100, 200, 400]
+
+
+def find_neighbors(rows, n_neighbors):
+    """Tìm n_neighbors hàng giống nhất (cosine) cho mọi hàng của ma trận thưa.
+
+    Input:  rows        - CSR, mỗi hàng là một user (User-KNN) hoặc một game (Item-KNN)
+            n_neighbors - số láng giềng tối đa cần giữ
+    Output: (indices, sims) - mảng (số hàng × n_neighbors+1), đã xếp theo độ giống giảm dần;
+            có thể chứa chính hàng đó, sẽ bỏ ở knn_similarity
+    """
+    n_rows = rows.shape[0]
+
+    if n_rows <= 1:
+        raise ValueError("Need at least two rows to build a KNN model.")
+
+    # +1 vì kết quả thường chứa chính hàng đang hỏi.
+    n_query = min(n_neighbors + 1, n_rows)
+
+    print(
+        f"Finding nearest neighbours (cosine): {n_rows:,} rows, "
+        f"keeping at most {n_query - 1} per row..."
+    )
+
+    model = NearestNeighbors(
+        n_neighbors=n_query,
+        metric="cosine",
+        algorithm="brute",
+        n_jobs=-1
+    )
+    model.fit(rows)
+    distances, indices = model.kneighbors(rows)
+
+    return indices, 1.0 - distances
+
+
+def knn_similarity(nn_indices, nn_sims, k):
+    """Ma trận độ giống thưa chỉ giữ k láng giềng đầu của mỗi hàng.
+
+    Bỏ chính hàng đó và láng giềng có độ giống <= 0, giữ tối đa k láng giềng còn lại
+    theo đúng thứ tự độ giống giảm dần (giống vòng lặp của bản cũ).
+    """
+    n_rows, width = nn_indices.shape
+
+    if k > width - 1 and width < n_rows:
+        raise ValueError(f"k={k} lớn hơn số láng giềng đã tìm ({width - 1}).")
+
+    keep = (nn_indices != np.arange(n_rows)[:, None]) & (nn_sims > 0)
+    keep &= np.cumsum(keep, axis=1) <= k
+
+    rows, cols = np.nonzero(keep)
+
+    return csr_matrix(
+        (
+            nn_sims[rows, cols].astype(np.float32),
+            (rows.astype(np.int32), nn_indices[rows, cols].astype(np.int32))
+        ),
+        shape=(n_rows, n_rows),
+        dtype=np.float32
+    )
 
 
 class UserKNN:
@@ -79,76 +140,33 @@ class UserKNN:
             f"{self.user_item.nnz:,} interactions"
         )
 
-        n_users = self.user_item.shape[0]
-
-        if n_users <= 1:
-            raise ValueError("Need at least two users to build User-KNN.")
-
-        n_query = min(self.n_neighbors + 1, n_users)
-
-        print("Finding nearest users using cosine similarity...")
-        print(
-            f"Searching {n_users:,} users, "
-            f"keeping at most {n_query - 1} neighbors per user."
+        # Tìm láng giềng MỘT lần với K lớn nhất cần dùng; K nhỏ hơn chỉ cần cắt bớt
+        # (set_n_neighbors), không phải tìm lại → quét lưới K rẻ.
+        self.nn_indices, self.nn_sims = find_neighbors(
+            self.user_item, self.n_neighbors
         )
+        self.set_n_neighbors(self.n_neighbors)
 
-        model = NearestNeighbors(
-            n_neighbors=n_query,
-            metric="cosine",
-            algorithm="brute",
-            n_jobs=-1
-        )
+        return self
 
-        model.fit(self.user_item)
+    def set_n_neighbors(self, k):
+        """Đổi số láng giềng mà không tìm lại (k <= số láng giềng đã tìm lúc fit)."""
 
-        # Query all users. The query user itself is removed below.
-        distances, indices = model.kneighbors(self.user_item)
-
-        sim_rows = []
-        sim_cols = []
-        sim_values = []
-
-        for user_idx in range(n_users):
-            count = 0
-
-            for distance, neighbor_idx in zip(
-                distances[user_idx], indices[user_idx]
-            ):
-                if neighbor_idx == user_idx:
-                    continue
-
-                similarity = 1.0 - float(distance)
-
-                if similarity <= 0:
-                    continue
-
-                sim_rows.append(user_idx)
-                sim_cols.append(neighbor_idx)
-                sim_values.append(similarity)
-
-                count += 1
-
-                if count >= self.n_neighbors:
-                    break
-
-        self.user_similarity = csr_matrix(
-            (
-                np.asarray(sim_values, dtype=np.float32),
-                (
-                    np.asarray(sim_rows, dtype=np.int32),
-                    np.asarray(sim_cols, dtype=np.int32)
-                )
-            ),
-            shape=(n_users, n_users),
-            dtype=np.float32
-        )
+        self.n_neighbors = k
+        self.user_similarity = knn_similarity(self.nn_indices, self.nn_sims, k)
 
         print(
-            f"User similarity matrix: {self.user_similarity.shape}, "
+            f"User similarity matrix (K={k}): {self.user_similarity.shape}, "
             f"{self.user_similarity.nnz:,} similarities"
         )
 
         return self
+
+    def score_batch(self, user_indices):
+        """Điểm mọi game cho một lô user: tổng có trọng số độ giống của láng giềng."""
+
+        scores = self.user_similarity[user_indices] @ self.user_item
+        return scores.toarray()
 
     def recommend(self, user, exclude, k=10):
         """Recommend top-k unseen games for one user."""
@@ -195,85 +213,31 @@ class UserKNN:
 
 
 def main():
-    print("Loading processed data...")
+    train, val, test, train_val = load_splits()
 
-    train, val, test = (
-        pd.read_parquet(PROCESSED / f"{name}.parquet")
-        for name in ("train", "val", "test")
+    # 1. Fit trên train một lần với K lớn nhất, cắt dần cho từng K, chấm val.
+    val_data = make_eval_data(train, val, test, which="val", only_played=False)
+    base = UserKNN(n_neighbors=max(K_GRID)).fit(train)
+
+    def get_model(n_neighbors):
+        return base.set_n_neighbors(n_neighbors)
+
+    best, _ = run_grid(
+        "user_knn",
+        [{"n_neighbors": k} for k in K_GRID],
+        get_model,
+        val_data
     )
+    del base
 
-    train_val = pd.concat(
-        [train, val],
-        ignore_index=True
-    )
-
-    print(f"Train interactions: {len(train):,}")
-    print(f"Validation interactions: {len(val):,}")
-    print(f"Train + Validation: {len(train_val):,}")
-    print(f"Test interactions: {len(test):,}")
-
-    model = UserKNN(n_neighbors=N_NEIGHBORS)
-    model.fit(train_val)
-
-    # Both evaluation settings use the same exclusion sets.
-    cache = {}
-
-    def recommend_fn(user, exclude, k):
-        if user not in cache:
-            cache[user] = model.recommend(user, exclude, k)
-        return cache[user]
-
-    rows = []
-
-    for answer, only_played in [
-        ("all games", False),
-        ("played games only", True)
-    ]:
-        print(f"\nEvaluating: {answer}")
-
-        eval_data = make_eval_data(
-            train,
-            val,
-            test,
-            which="test",
-            only_played=only_played
-        )
-
-        result = evaluate(
-            recommend_fn,
-            eval_data,
-            k=10
-        )
-
-        rows.append({
-            "model": "User-KNN",
-            "answer": answer,
-            **result
-        })
-
-        print(
-            "  "
-            + " | ".join(
-                f"{metric}: {result[metric]:.4f}"
-                for metric in (
-                    "precision",
-                    "recall",
-                    "ndcg",
-                    "hit_rate",
-                    "coverage"
-                )
-            )
-        )
-
-        print(f"  Users: {result['n_users']:,}")
+    # 2. Fit lại trên train + val với K đã chọn, chấm test một lần.
+    model = UserKNN(**best).fit(train_val)
+    rows = evaluate_test(model, train, val, test, {"model": "User-KNN", **best})
 
     RESULTS.parent.mkdir(parents=True, exist_ok=True)
-
     pd.DataFrame(rows).to_csv(RESULTS, index=False)
-
-    print(f"\nResults saved to: {RESULTS.relative_to(ROOT)}")
+    print(f"Results saved to: {RESULTS.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
     main()
-

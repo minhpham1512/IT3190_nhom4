@@ -11,16 +11,20 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import csr_matrix
 from sklearn.cluster import MiniBatchKMeans
+from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import normalize
 
-from src.evaluate import evaluate, make_eval_data
+from src.evaluate import make_eval_data
+from src.tuning import evaluate_test, load_splits, run_grid
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PROCESSED = ROOT / "data" / "processed"
 REPORTS = ROOT / "reports"
 
-K_CANDIDATES = [20, 50, 100]
+# Lưới số cụm chấm trên val (L4–5). K=1 = một cụm duy nhất ≈ Most Popular (kiểm tra code).
+K_GRID = [1, 5, 10, 20, 50, 100, 200]
+SILHOUETTE_SAMPLE = 10_000
 RANDOM_STATE = 42
 
 
@@ -46,6 +50,9 @@ class KMeansRecommender:
 
         self.cluster_item_scores = None
         self.global_item_scores = None
+
+        # Số đo chất lượng phân cụm, ghi vào bảng tinh chỉnh.
+        self.tuning_info = {}
 
     def fit(self, train):
         """Build user-item matrix and cluster users."""
@@ -125,6 +132,21 @@ class KMeansRecommender:
 
         self.labels = model.fit_predict(user_features)
 
+        # Inertia (tổng bình phương khoảng cách tới tâm cụm) cho hình elbow;
+        # silhouette trên mẫu 10.000 user vì tính đủ 62.000 user tốn O(n^2).
+        silhouette = np.nan
+        if self.n_clusters > 1:
+            silhouette = silhouette_score(
+                user_features,
+                self.labels,
+                sample_size=min(SILHOUETTE_SAMPLE, n_users),
+                random_state=self.random_state,
+            )
+        self.tuning_info = {
+            "inertia": float(model.inertia_),
+            "silhouette": float(silhouette),
+        }
+
         cluster_sizes = np.bincount(
             self.labels,
             minlength=self.n_clusters,
@@ -135,6 +157,7 @@ class KMeansRecommender:
         print("Smallest cluster:", cluster_sizes.min())
         print("Largest cluster:", cluster_sizes.max())
         print("Inertia:", model.inertia_)
+        print("Silhouette (sample):", silhouette)
 
         # Build cluster-user membership matrix.
         cluster_user = csr_matrix(
@@ -164,6 +187,11 @@ class KMeansRecommender:
         print("Cluster game profiles:", self.cluster_item_scores.shape)
 
         return self
+
+    def score_batch(self, user_indices):
+        """Điểm mọi game cho một lô user = hồ sơ game của cụm chứa user đó."""
+
+        return self.cluster_item_scores[self.labels[user_indices]]
 
     def recommend(self, user, exclude, k=10):
         """Recommend top-k unseen games from the user's cluster."""
@@ -201,146 +229,45 @@ class KMeansRecommender:
         return self.item_ids[top_indices].tolist()
 
 
-def evaluate_validation(model, train, val, test):
-    """Evaluate one K value on validation data using all games."""
-
-    eval_data = make_eval_data(
-        train,
-        val,
-        test,
-        which="val",
-        only_played=False,
-    )
-
-    result = evaluate(
-        model.recommend,
-        eval_data,
-        k=10,
-    )
-
-    return result
-
-
-
 def main():
-    print("Loading processed data...")
+    train, val, test, train_val = load_splits()
 
-    train, val, test = (
-        pd.read_parquet(PROCESSED / f"{name}.parquet")
-        for name in ("train", "val", "test")
+    # 1. Fit trên train với từng K, chấm val (kèm inertia và silhouette).
+    val_data = make_eval_data(train, val, test, which="val", only_played=False)
+
+    def get_model(n_clusters):
+        return KMeansRecommender(
+            n_clusters=n_clusters,
+            random_state=RANDOM_STATE,
+        ).fit(train)
+
+    best, _ = run_grid(
+        "kmeans",
+        [{"n_clusters": k} for k in K_GRID],
+        get_model,
+        val_data,
     )
 
-    train_val = pd.concat(
-        [train, val],
-        ignore_index=True
-    )
-
-    print(f"Train interactions: {len(train):,}")
-    print(f"Validation interactions: {len(val):,}")
-    print(f"Train + Validation: {len(train_val):,}")
-    print(f"Test interactions: {len(test):,}")
-
-    # K=20 was selected previously using validation data.
-    best_k = 20
-
-    print("\n" + "=" * 60)
-    print("FINAL MODEL: K-means")
-    print("Selected K:", best_k)
-    print("=" * 60)
-
-    # Refit the final model using Train + Validation.
+    # 2. Fit lại trên train + val với K đã chọn, chấm test một lần.
     final_model = KMeansRecommender(
-        n_clusters=best_k,
         random_state=RANDOM_STATE,
-    )
+        **best,
+    ).fit(train_val)
 
-    final_model.fit(train_val)
-
-    # Cache recommendations for both evaluation settings.
-    cache = {}
-
-    def recommend_fn(user, exclude, k):
-        if user not in cache:
-            cache[user] = final_model.recommend(
-                user,
-                exclude,
-                k,
-            )
-        return cache[user]
-
-    rows = []
-
-    for answer, only_played in [
-        ("all games", False),
-        ("played games only", True),
-    ]:
-        print(f"\nEvaluating test: {answer}")
-
-        eval_data = make_eval_data(
-            train,
-            val,
-            test,
-            which="test",
-            only_played=only_played,
-        )
-
-        result = evaluate(
-            recommend_fn,
-            eval_data,
-            k=10,
-        )
-
-        rows.append({
-            "model": "K-means",
-            "n_clusters": best_k,
-            "answer": answer,
-            **result,
-        })
-
-        print(
-            "  "
-            + " | ".join(
-                f"{metric}: {result[metric]:.4f}"
-                for metric in (
-                    "precision",
-                    "recall",
-                    "ndcg",
-                    "hit_rate",
-                    "coverage",
-                )
-            )
-        )
-
-        print(f"  Users: {result['n_users']:,}")
+    rows = evaluate_test(final_model, train, val, test, {"model": "K-means", **best})
 
     REPORTS.mkdir(parents=True, exist_ok=True)
-
-    # Save official test results.
     results_path = REPORTS / "kmeans_results.csv"
+    pd.DataFrame(rows).to_csv(results_path, index=False)
 
-    pd.DataFrame(rows).to_csv(
-        results_path,
-        index=False,
-    )
-
-    # Save final user-to-cluster assignments (62k dòng → data/, không lên git).
+    # Cụm của từng user (62k dòng → data/, không lên git), dùng cho demo và hình PCA.
     clusters_path = PROCESSED / "kmeans_user_clusters.parquet"
-
     pd.DataFrame({
         "user_id": final_model.user_ids.astype(str),
         "cluster_id": final_model.labels,
-    }).to_parquet(
-        clusters_path,
-        index=False,
-    )
+    }).to_parquet(clusters_path, index=False)
 
-    print("\n" + "=" * 60)
-    print("FINAL TEST RESULTS")
-    print("=" * 60)
-
-    print(pd.DataFrame(rows).to_string(index=False))
-
-    print("\nSaved results to:", results_path)
+    print("Saved results to:", results_path)
     print("Saved user clusters to:", clusters_path)
 
 

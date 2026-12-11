@@ -15,6 +15,7 @@ FILES = [
     "association_rules_results.csv",
     "kmeans_results.csv",
     "hybrid_score_results.csv",
+    "reranking_results.csv",
 ]
 
 METRICS = [
@@ -26,9 +27,13 @@ METRICS = [
     "n_users",
 ]
 
+# Tham số đã chọn trên val (xem reports/tuning/) đi kèm từng mô hình.
 META = [
     "variant",
+    "n_neighbors",
     "n_clusters",
+    "min_support",
+    "min_confidence",
     "config",
     "weights",
 ]
@@ -135,8 +140,8 @@ def main():
             ].to_string(index=False)
         )
 
-    # Kiểm tra mỗi nhóm có đủ 9 mô hình.
-    expected_models = 9
+    # Kiểm tra mỗi nhóm có đủ 10 mô hình (3 baseline + 6 mô hình GĐ5 + reranker GĐ6).
+    expected_models = 10
 
     for answer in ANSWERS:
         count = (result["answer"] == answer).sum()

@@ -18,9 +18,9 @@ from src.models.content_based import ContentBased
 from src.models.hybrid_score import (
     BATCH_SIZE,
     N_CANDIDATES,
-    N_NEIGHBORS,
-    BEST_WEIGHTS,
     get_batch_scores,
+    load_best_weights,
+    load_neighbors,
     top_sparse_score_map,
     normalize_score_map,
 )
@@ -89,26 +89,19 @@ def split_inner_train(train):
     return inner_train, inner_holdout
 
 
-def fit_candidate_models(inner_train):
-    """Fit the three candidate-generation models."""
+def fit_candidate_models(data):
+    """Fit 3 mô hình sinh ứng viên với số láng giềng đã chọn trên val."""
 
-    print("\nFitting User-KNN...")
-    user_model = UserKNN(
-        n_neighbors=N_NEIGHBORS
-    )
-    user_model.fit(inner_train)
+    neighbors = load_neighbors()
 
-    print("\nFitting Item-KNN...")
-    item_model = ItemKNN(
-        n_neighbors=N_NEIGHBORS
-    )
-    item_model.fit(inner_train)
+    print(f"Fitting User-KNN (K={neighbors['user_knn']})...")
+    user_model = UserKNN(n_neighbors=neighbors["user_knn"]).fit(data)
 
-    print("\nFitting Content-Based...")
-    content_model = ContentBased(
-        batch_size=BATCH_SIZE
-    )
-    content_model.fit(inner_train)
+    print(f"Fitting Item-KNN (K={neighbors['item_knn']})...")
+    item_model = ItemKNN(n_neighbors=neighbors["item_knn"]).fit(data)
+
+    print("Fitting Content-Based...")
+    content_model = ContentBased(batch_size=BATCH_SIZE).fit(data)
 
     return {
         "user_knn": user_model,
@@ -136,8 +129,12 @@ def build_user_rows(
     score_maps,
     holdout_all,
     holdout_played,
+    weights,
 ):
-    """Build feature rows for all candidates of one user."""
+    """Build feature rows for all candidates of one user.
+
+    weights - bộ trọng số hybrid tốt nhất trên val (load_best_weights()).
+    """
 
     candidates = set()
 
@@ -159,7 +156,7 @@ def build_user_rows(
     for item in candidates:
         score = 0.0
 
-        for model_name, weight in BEST_WEIGHTS.items():
+        for model_name, weight in weights.items():
             score += (
                 weight
                 * score_maps[model_name].get(item, 0.0)
@@ -251,6 +248,8 @@ def generate_dataset(models, inner_train, inner_holdout):
     """Generate candidate features and holdout labels."""
 
     seen_by_user = user_sets(inner_train)
+    weights = load_best_weights()
+    print(f"Hybrid weights (best on val): {weights}")
 
     holdout_all = user_sets(inner_holdout)
     holdout_played = user_sets(
@@ -338,6 +337,7 @@ def generate_dataset(models, inner_train, inner_holdout):
                 batch_score_maps[user],
                 holdout_all,
                 holdout_played,
+                weights,
             )
 
             pending_rows.extend(rows)

@@ -153,17 +153,19 @@ def add_top_recommendations(
         )
 
 
-def build_recommendations(models):
-    """Generate Top-K recommendations for all six models and Hybrid WSF."""
+def build_recommendations(models, feature_dir=VALIDATION_FEATURE_DIR):
+    """Generate Top-K recommendations for all six models and Hybrid WSF.
+
+    feature_dir - thư mục đặc trưng ứng viên (val ở s39, test ở test_models.py).
+    """
 
     parts = sorted(
-        VALIDATION_FEATURE_DIR.glob("part-*.parquet")
+        feature_dir.glob("part-*.parquet")
     )
 
     if not parts:
         raise FileNotFoundError(
-            f"No validation features found in "
-            f"{VALIDATION_FEATURE_DIR}"
+            f"No candidate features found in {feature_dir}"
         )
 
     recommendations = {

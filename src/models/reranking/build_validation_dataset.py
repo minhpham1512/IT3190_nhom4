@@ -19,8 +19,8 @@ from src.evaluate import user_sets
 from src.models.hybrid_score import (
     BATCH_SIZE,
     N_CANDIDATES,
-    BEST_WEIGHTS,
     get_batch_scores,
+    load_best_weights,
     top_sparse_score_map,
     normalize_score_map,
 )
@@ -33,6 +33,7 @@ from src.models.reranking.build_dataset import (
 
 from src.models.reranking.features import (
     add_features,
+    build_context,
     FEATURE_COLUMNS,
 )
 
@@ -84,7 +85,7 @@ def prepare_validation_labels(train, validation):
     )
 
 
-def write_part(rows, part_number):
+def write_part(rows, part_number, raw_dir, feature_dir, context):
     """Write raw candidates and engineered features."""
 
     if not rows:
@@ -92,23 +93,15 @@ def write_part(rows, part_number):
 
     frame = pd.DataFrame(rows)
 
-    raw_path = VALIDATION_DIR / (
-        f"part-{part_number:05d}.parquet"
-    )
-
-    feature_path = FEATURE_DIR / (
-        f"part-{part_number:05d}.parquet"
-    )
-
-    features = add_features(frame)
+    features = add_features(frame, context)
 
     frame.to_parquet(
-        raw_path,
+        raw_dir / f"part-{part_number:05d}.parquet",
         index=False
     )
 
     features.to_parquet(
-        feature_path,
+        feature_dir / f"part-{part_number:05d}.parquet",
         index=False
     )
 
@@ -121,30 +114,30 @@ def generate_validation_dataset(
     exclude_by_user,
     relevant_all,
     relevant_played,
+    history,
+    raw_dir=VALIDATION_DIR,
+    feature_dir=FEATURE_DIR,
 ):
-    """Generate validation candidates using Train-fitted models."""
+    """Sinh ứng viên + đặc trưng cho một tập chấm (val hoặc test).
 
-    if VALIDATION_DIR.exists():
-        shutil.rmtree(VALIDATION_DIR)
+    history - dữ liệu đã fit `models` (train khi chấm val, train + val khi chấm test);
+              đặc trưng game/user cũng tính từ đây → không dùng đáp án của tập chấm.
+    """
 
-    if FEATURE_DIR.exists():
-        shutil.rmtree(FEATURE_DIR)
+    for directory in (raw_dir, feature_dir):
+        if directory.exists():
+            shutil.rmtree(directory)
+        directory.mkdir(parents=True, exist_ok=True)
 
-    VALIDATION_DIR.mkdir(
-        parents=True,
-        exist_ok=True
-    )
-
-    FEATURE_DIR.mkdir(
-        parents=True,
-        exist_ok=True
-    )
+    weights = load_best_weights()
+    context = build_context(history)
+    print(f"Hybrid weights (best on val): {weights}")
 
     print(f"\nUsers to process: {len(users):,}")
     print(f"Candidates per model: {N_CANDIDATES}")
     print(f"Batch size: {BATCH_SIZE}")
-    print(f"Output partitions: {VALIDATION_DIR}")
-    print(f"Feature partitions: {FEATURE_DIR}")
+    print(f"Output partitions: {raw_dir}")
+    print(f"Feature partitions: {feature_dir}")
 
     pending_rows = []
     pending_users = 0
@@ -207,6 +200,7 @@ def generate_validation_dataset(
                 batch_score_maps[user],
                 relevant_all,
                 relevant_played,
+                weights,
             )
 
             pending_rows.extend(rows)
@@ -217,7 +211,10 @@ def generate_validation_dataset(
 
             written = write_part(
                 pending_rows,
-                part_number
+                part_number,
+                raw_dir,
+                feature_dir,
+                context,
             )
 
             total_rows += written
@@ -239,15 +236,18 @@ def generate_validation_dataset(
     # Write remaining users.
     written = write_part(
         pending_rows,
-        part_number
+        part_number,
+        raw_dir,
+        feature_dir,
+        context,
     )
 
     total_rows += written
 
     print("\nValidation candidate generation completed.")
     print(f"Total candidate rows: {total_rows:,}")
-    print(f"Raw output: {VALIDATION_DIR}")
-    print(f"Feature output: {FEATURE_DIR}")
+    print(f"Raw output: {raw_dir}")
+    print(f"Feature output: {feature_dir}")
 
     return total_rows
 
@@ -410,6 +410,7 @@ def main():
         exclude_by_user,
         relevant_all,
         relevant_played,
+        history=train,
     )
 
     summarize_validation(

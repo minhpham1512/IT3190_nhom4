@@ -1,2 +1,0 @@
-config,weights,precision,recall,ndcg,hit_rate,coverage,n_users
-user_060_item_030_cb_010,"{'user_knn': 0.6, 'item_knn': 0.3, 'content_based': 0.1}",0.09523287847787691,0.20383235210395736,0.1828486958812216,0.610478323210517,0.09080986684130103,62071

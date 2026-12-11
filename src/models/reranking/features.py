@@ -56,14 +56,105 @@ FEATURE_COLUMNS = [
     "std_present_score",
 ]
 
+# Đặc trưng ngữ cảnh: thông tin MỚI mà điểm/thứ hạng của 3 mô hình gốc không có.
+# Tính từ đúng "lịch sử" dùng để fit mô hình gốc (inner-train / train / train + val)
+# → không rò rỉ đáp án của tập đang chấm.
+ITEM_CONTEXT_COLUMNS = [
+    "item_log_owners",        # log1p(số người sở hữu): độ phổ biến (Most Popular rất mạnh)
+    "item_play_rate",         # tỉ lệ người sở hữu đã mở game (game tặng/miễn phí thường thấp)
+    "item_log_median_hours",  # log1p(trung vị giờ chơi của người đã mở)
+    "item_log_price",         # log1p(giá USD), thiếu giá → trung vị
+    "item_is_free",
+    "item_release_year",      # thiếu năm → trung vị
+]
+
+USER_CONTEXT_COLUMNS = [
+    "user_log_n_games",       # log1p(số game trong thư viện)
+    "user_log_total_hours",   # log1p(tổng giờ chơi)
+    "user_play_rate",         # tỉ lệ game đã mở
+]
+
+CONTEXT_COLUMNS = ITEM_CONTEXT_COLUMNS + USER_CONTEXT_COLUMNS
+
+FEATURE_COLUMNS = FEATURE_COLUMNS + CONTEXT_COLUMNS
+
 LABEL_COLUMNS = [
     "label_all",
     "label_played",
 ]
 
 
-def add_features(data):
-    """Create numeric features from candidate scores and ranks."""
+def build_context(history):
+    """Bảng đặc trưng game và user tính từ dữ liệu lịch sử.
+
+    Input:  history - bảng tương tác dùng để fit mô hình gốc
+                      (cột user_id, item_id, playtime_forever, played)
+    Output: (item_context, user_context) - DataFrame index là id dạng chuỗi
+    """
+    data = history[["user_id", "item_id", "playtime_forever", "played"]].copy()
+    data["user_id"] = data["user_id"].astype(str)
+    data["item_id"] = data["item_id"].astype(str)
+    data["hours"] = data["playtime_forever"] / 60.0
+
+    items = data.groupby("item_id").agg(
+        owners=("user_id", "size"),
+        play_rate=("played", "mean"),
+    )
+    median_hours = data[data["played"]].groupby("item_id")["hours"].median()
+    items["median_hours"] = median_hours.reindex(items.index).fillna(0.0)
+
+    item_context = pd.DataFrame(index=items.index)
+    item_context["item_log_owners"] = np.log1p(items["owners"])
+    item_context["item_play_rate"] = items["play_rate"]
+    item_context["item_log_median_hours"] = np.log1p(items["median_hours"])
+
+    # Thông tin catalog (giá, năm phát hành) từ steam_games; điền thiếu bằng trung vị
+    # của các game có trong lịch sử.
+    games = pd.read_parquet(
+        PROCESSED / "games_clean.parquet",
+        columns=["id", "price", "is_free", "release_date"],
+    ).drop_duplicates("id").set_index("id")
+    games = games.reindex(item_context.index)
+
+    price = games["price"]
+    item_context["item_log_price"] = np.log1p(price.fillna(price.median()))
+    item_context["item_is_free"] = games["is_free"].fillna(False).astype(np.float32)
+
+    year = pd.to_datetime(games["release_date"], errors="coerce").dt.year
+    item_context["item_release_year"] = year.fillna(year.median())
+
+    users = data.groupby("user_id").agg(
+        n_games=("item_id", "size"),
+        total_hours=("hours", "sum"),
+        play_rate=("played", "mean"),
+    )
+    user_context = pd.DataFrame(index=users.index)
+    user_context["user_log_n_games"] = np.log1p(users["n_games"])
+    user_context["user_log_total_hours"] = np.log1p(users["total_hours"])
+    user_context["user_play_rate"] = users["play_rate"]
+
+    return item_context.astype(np.float32), user_context.astype(np.float32)
+
+
+def add_context(result, context):
+    """Ghép đặc trưng game theo item_id và đặc trưng user theo user_id."""
+    item_context, user_context = context
+
+    item_values = item_context.reindex(result["item_id"].astype(str))
+    user_values = user_context.reindex(result["user_id"].astype(str))
+
+    for column in ITEM_CONTEXT_COLUMNS:
+        # Game không có trong lịch sử (không xảy ra với ứng viên của mô hình gốc) → trung vị.
+        result[column] = item_values[column].fillna(item_context[column].median()).to_numpy()
+
+    for column in USER_CONTEXT_COLUMNS:
+        result[column] = user_values[column].fillna(user_context[column].median()).to_numpy()
+
+    return result
+
+
+def add_features(data, context):
+    """Create numeric features from candidate scores, ranks and game/user context."""
 
     result = data[
         ["user_id", "item_id"] + SCORE_COLUMNS
@@ -170,7 +261,13 @@ def add_features(data):
     ).astype(np.float32)
 
     # --------------------------------------------------
-    # 4. Data types
+    # 4. Game/user context features
+    # --------------------------------------------------
+
+    result = add_context(result, context)
+
+    # --------------------------------------------------
+    # 5. Data types
     # --------------------------------------------------
 
     for column in FEATURE_COLUMNS:
@@ -182,6 +279,15 @@ def add_features(data):
 
 
 def process_dataset():
+    """Thêm đặc trưng cho tập học reranker; ngữ cảnh tính từ inner-train (s35)."""
+
+    # Import tại đây để tránh vòng import (build_dataset không cần features).
+    from src.models.reranking.build_dataset import split_inner_train
+
+    train = pd.read_parquet(PROCESSED / "train.parquet")
+    inner_train, _ = split_inner_train(train)
+    context = build_context(inner_train)
+    del train, inner_train
 
     input_parts = sorted(
         INPUT_DIR.glob("part-*.parquet")
@@ -208,7 +314,7 @@ def process_dataset():
 
         data = pd.read_parquet(input_path)
 
-        features = add_features(data)
+        features = add_features(data, context)
 
         output_path = OUTPUT_DIR / input_path.name
 

@@ -9,16 +9,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.sparse import csr_matrix
-from sklearn.neighbors import NearestNeighbors
 
-from src.evaluate import evaluate, make_eval_data
+from src.evaluate import make_eval_data
+from src.models.user_knn import find_neighbors, knn_similarity
+from src.tuning import evaluate_test, load_splits, run_grid
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PROCESSED = ROOT / "data" / "processed"
 RESULTS = ROOT / "reports" / "item_knn_results.csv"
 
-N_NEIGHBORS = 100
+# Lưới số láng giềng K chấm trên val (L7 – KNN).
+K_GRID = [10, 25, 50, 100, 200, 400]
 
 
 class ItemKNN:
@@ -79,74 +81,35 @@ class ItemKNN:
             f"{self.user_item.nnz:,} interactions"
         )
 
-        # Each row now represents one game and its user vector.
+        # Mỗi hàng là một game với vector người sở hữu của nó.
         item_user = self.user_item.T.tocsr()
 
-        print("Finding nearest games using cosine similarity...")
-
-        n_items = item_user.shape[0]
-
-        if n_items <= 1:
-            raise ValueError("Need at least two games to build Item-KNN.")
-
-        n_query = min(self.n_neighbors + 1, n_items)
-
-        model = NearestNeighbors(
-            n_neighbors=n_query,
-            metric="cosine",
-            algorithm="brute",
-            n_jobs=-1
+        # Tìm láng giềng MỘT lần với K lớn nhất, K nhỏ hơn chỉ cần cắt bớt.
+        self.nn_indices, self.nn_sims = find_neighbors(
+            item_user, self.n_neighbors
         )
+        self.set_n_neighbors(self.n_neighbors)
 
-        model.fit(item_user)
+        return self
 
-        distances, indices = model.kneighbors(item_user)
+    def set_n_neighbors(self, k):
+        """Đổi số láng giềng mà không tìm lại (k <= số láng giềng đã tìm lúc fit)."""
 
-        sim_rows = []
-        sim_cols = []
-        sim_values = []
-
-        for item_idx in range(n_items):
-            count = 0
-
-            for distance, neighbor_idx in zip(
-                distances[item_idx], indices[item_idx]
-            ):
-                if neighbor_idx == item_idx:
-                    continue
-
-                similarity = 1.0 - float(distance)
-
-                if similarity <= 0:
-                    continue
-
-                sim_rows.append(item_idx)
-                sim_cols.append(neighbor_idx)
-                sim_values.append(similarity)
-
-                count += 1
-
-                if count >= self.n_neighbors:
-                    break
-
-        self.item_similarity = csr_matrix(
-            (
-                np.asarray(sim_values, dtype=np.float32),
-                (
-                    np.asarray(sim_rows, dtype=np.int32),
-                    np.asarray(sim_cols, dtype=np.int32)
-                )
-            ),
-            shape=(n_items, n_items),
-            dtype=np.float32
-        )
+        self.n_neighbors = k
+        self.item_similarity = knn_similarity(self.nn_indices, self.nn_sims, k)
 
         print(
-            f"Item similarity matrix: {self.item_similarity.shape}, "
+            f"Item similarity matrix (K={k}): {self.item_similarity.shape}, "
             f"{self.item_similarity.nnz:,} similarities"
         )
 
         return self
+
+    def score_batch(self, user_indices):
+        """Điểm mọi game cho một lô user: tổng (điểm game đã có × độ giống game)."""
+
+        scores = self.user_item[user_indices] @ self.item_similarity
+        return scores.toarray()
 
     def recommend(self, user, exclude, k=10):
         """Recommend top-k unseen games for one user."""
@@ -216,84 +179,30 @@ class ItemKNN:
 
 
 def main():
-    print("Loading processed data...")
+    train, val, test, train_val = load_splits()
 
-    train, val, test = (
-        pd.read_parquet(PROCESSED / f"{name}.parquet")
-        for name in ("train", "val", "test")
+    # 1. Fit trên train một lần với K lớn nhất, cắt dần cho từng K, chấm val.
+    val_data = make_eval_data(train, val, test, which="val", only_played=False)
+    base = ItemKNN(n_neighbors=max(K_GRID)).fit(train)
+
+    def get_model(n_neighbors):
+        return base.set_n_neighbors(n_neighbors)
+
+    best, _ = run_grid(
+        "item_knn",
+        [{"n_neighbors": k} for k in K_GRID],
+        get_model,
+        val_data
     )
+    del base
 
-    train_val = pd.concat(
-        [train, val],
-        ignore_index=True
-    )
-
-    print(f"Train interactions: {len(train):,}")
-    print(f"Validation interactions: {len(val):,}")
-    print(f"Train + Validation: {len(train_val):,}")
-    print(f"Test interactions: {len(test):,}")
-
-    model = ItemKNN(n_neighbors=N_NEIGHBORS)
-    model.fit(train_val)
-
-    # Cache recommendations because both evaluation settings
-    # use the same train + validation exclusion sets.
-    cache = {}
-
-    def recommend_fn(user, exclude, k):
-        if user not in cache:
-            cache[user] = model.recommend(user, exclude, k)
-        return cache[user]
-
-    rows = []
-
-    for answer, only_played in [
-        ("all games", False),
-        ("played games only", True)
-    ]:
-        print(f"\nEvaluating: {answer}")
-
-        eval_data = make_eval_data(
-            train,
-            val,
-            test,
-            which="test",
-            only_played=only_played
-        )
-
-        result = evaluate(
-            recommend_fn,
-            eval_data,
-            k=10
-        )
-
-        rows.append({
-            "model": "Item-KNN",
-            "answer": answer,
-            **result
-        })
-
-        print(
-            "  "
-            + " | ".join(
-                f"{metric}: {result[metric]:.4f}"
-                for metric in (
-                    "precision",
-                    "recall",
-                    "ndcg",
-                    "hit_rate",
-                    "coverage"
-                )
-            )
-        )
-
-        print(f"  Users: {result['n_users']:,}")
+    # 2. Fit lại trên train + val với K đã chọn, chấm test một lần.
+    model = ItemKNN(**best).fit(train_val)
+    rows = evaluate_test(model, train, val, test, {"model": "Item-KNN", **best})
 
     RESULTS.parent.mkdir(parents=True, exist_ok=True)
-
     pd.DataFrame(rows).to_csv(RESULTS, index=False)
-
-    print(f"\nResults saved to: {RESULTS.relative_to(ROOT)}")
+    print(f"Results saved to: {RESULTS.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
