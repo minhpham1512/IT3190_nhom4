@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 
 import joblib
+import matplotlib
+matplotlib.use("Agg")  # chỉ lưu file PNG, không mở cửa sổ (máy không có Tk vẫn chạy được)
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -298,7 +300,8 @@ def qualitative_examples(train, val, test):
         lines += [f"## User {EXAMPLE_GROUPS[group]} ({group} game đã biết): `{user}`", "",
                   f"**Thư viện đã biết** ({len(lib)} game, xếp theo giờ chơi, hiện tối đa 15):", ""]
         for row in lib.head(15).itertuples():
-            lines.append(f"- {name_of.get(row.item_id, row.item_id)} – {row.playtime_forever / 60:.1f} giờ")
+            lines.append(f"- {name_of.get(row.item_id, row.item_id)} – {row.playtime_forever / 60:.1f} giờ".replace(".", ",", 1)
+                         if row.playtime_forever else f"- {name_of.get(row.item_id, row.item_id)} – chưa chơi")
         if len(lib) > 15:
             lines.append(f"- … và {len(lib) - 15} game khác")
         lines += ["", f"**Đáp án test** ({len(relevant)} game, {len(played)} đã mở): "
