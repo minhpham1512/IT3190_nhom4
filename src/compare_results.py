@@ -172,16 +172,6 @@ def main():
         result["answer"] == "played games only"
     ]
 
-    all_games.to_csv(
-        REPORTS / "final_comparison_all.csv",
-        index=False,
-    )
-
-    played.to_csv(
-        REPORTS / "final_comparison_played.csv",
-        index=False,
-    )
-
     # In kết quả.
     for title, df in [
         ("ALL GAMES", all_games),
@@ -204,8 +194,6 @@ def main():
             )
 
     print("\nSaved:", output)
-    print("Saved: final_comparison_all.csv")
-    print("Saved: final_comparison_played.csv")
 
 
 if __name__ == "__main__":

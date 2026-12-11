@@ -23,9 +23,12 @@ METRICS = {
     "coverage": "Catalog Coverage",
 }
 
-ANSWER_FILES = {
-    "all": "final_comparison_all.csv",
-    "played": "final_comparison_played.csv",
+COMPARISON = REPORTS / "final_comparison.csv"
+
+# Tiền tố tên hình → giá trị cột "answer" trong final_comparison.csv.
+ANSWERS = {
+    "all": "all games",
+    "played": "played games only",
 }
 
 
@@ -58,24 +61,27 @@ def plot_metric(df, metric, title, output):
 def main():
     FIGURES.mkdir(parents=True, exist_ok=True)
 
-    for answer, filename in ANSWER_FILES.items():
-        path = REPORTS / filename
+    if not COMPARISON.exists():
+        raise FileNotFoundError(f"{COMPARISON} (chạy python -m src.compare_results trước)")
 
-        if not path.exists():
-            raise FileNotFoundError(path)
+    comparison = pd.read_csv(COMPARISON)
 
-        df = pd.read_csv(path)
+    required = ["model", "answer"] + list(METRICS)
+    missing = [
+        column for column in required
+        if column not in comparison.columns
+    ]
 
-        required = ["model"] + list(METRICS)
-        missing = [
-            column for column in required
-            if column not in df.columns
-        ]
+    if missing:
+        raise ValueError(
+            f"{COMPARISON.name} is missing columns: {missing}"
+        )
 
-        if missing:
-            raise ValueError(
-                f"{filename} is missing columns: {missing}"
-            )
+    for answer, answer_value in ANSWERS.items():
+        df = comparison[comparison["answer"] == answer_value]
+
+        if df.empty:
+            raise ValueError(f"{COMPARISON.name} has no rows for {answer_value!r}")
 
         for metric, label in METRICS.items():
             plot_metric(
