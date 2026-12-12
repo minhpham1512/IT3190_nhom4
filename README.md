@@ -184,8 +184,8 @@ Lưu ý:
 - [x] **GĐ4** Hàm đánh giá (Precision/Recall/NDCG/HitRate@K, Coverage) và baseline Random / Most Popular / Most Played (s25–s27)
 - [x] **GĐ5** Mô hình gợi ý: Item-KNN, User-KNN, content-based, luật kết hợp, K-means, hybrid (s28–s34)
 - [x] **GĐ6** Xếp hạng lại bằng Random Forest, MLP, Naive Bayes (s35–s39)
-- [ ] **GĐ7** Đánh giá và so sánh (s40–s44)
-- [ ] **GĐ8** Demo Streamlit (s45–s48)
+- [x] **GĐ7** Đánh giá và so sánh: theo nhóm user, thiên lệch phổ biến, ví dụ định tính, feature importance (s40–s44)
+- [x] **GĐ8** Demo Streamlit (s45–s48)
 - [ ] **GĐ9** Báo cáo và slide (s49–s54)
 - [ ] **GĐ10** Mở rộng (s55–s56)
 
