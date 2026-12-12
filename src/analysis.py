@@ -178,20 +178,44 @@ def item_stats(train_val):
     return stats
 
 
-def popularity_profile(items, stats):
-    """Chỉ số thiên lệch phổ biến trên một danh sách lượt gợi ý (mỗi phần tử = 1 ô top-10)."""
+def popularity_profile(users, items, stats):
+    """Chỉ số thiên lệch phổ biến trên danh sách cặp (user, game), mỗi cặp = 1 ô top-10 hoặc 1 đáp án.
+
+    Mỗi user MỘT phiếu: tính tỉ lệ trong từng user rồi lấy trung bình các user. Nếu gộp mọi
+    dòng thì user nhiều game (nhiều dòng đáp án test) lấn át, trong khi mô hình gợi ý cho mỗi
+    user đúng 10 ô → mốc "đáp án test" và các mô hình không cùng thước đo.
+    Game không có trong train + val (không có độ phổ biến) bị bỏ ra, đếm ở cột n_unknown.
+
+    Input:  users, items - mảng cùng độ dài (chuỗi)
+            stats        - kết quả item_stats
+    Output: dict chỉ số; median_owners tính trên mọi ô (không theo user)
+    """
     s = stats.reindex(items)
+    known = s["owners"].notna().to_numpy()
+    s, users = s[known], np.asarray(users)[known]
     n_top1 = int(np.ceil(0.01 * len(stats)))
     n_top10 = int(np.ceil(0.10 * len(stats)))
+    flags = pd.DataFrame({
+        "pct_top1": (s["pop_rank"] <= n_top1).to_numpy(),
+        "pct_top10": (s["pop_rank"] <= n_top10).to_numpy(),
+        "mean_owners": s["owners"].to_numpy(),
+        "pct_free": s["is_free"].astype(bool).to_numpy(),
+        "mean_item_play_rate": s["play_rate"].to_numpy(),
+    }).groupby(users).mean()
     return {
+        "n_users": len(flags),
         "n_slots": len(s),
-        "pct_top1": (s["pop_rank"] <= n_top1).mean(),
-        "pct_top10": (s["pop_rank"] <= n_top10).mean(),
-        "mean_owners": s["owners"].mean(),
+        "n_unknown": int((~known).sum()),
+        **flags.mean().to_dict(),
         "median_owners": s["owners"].median(),
-        "pct_free": s["is_free"].mean(),
-        "mean_item_play_rate": s["play_rate"].mean(),
     }
+
+
+def flatten_recs(recs):
+    """{user: [game, …]} → hai mảng users, items cùng độ dài."""
+    users = np.concatenate([np.full(len(v), str(u), dtype=object) for u, v in recs.items()])
+    items = np.concatenate([np.asarray(v, dtype=object) for v in recs.values()])
+    return users, items
 
 
 def popularity_bias(train, val, test):
@@ -201,20 +225,21 @@ def popularity_bias(train, val, test):
     final = final[final["answer"] == "all games"]
     rows = []
 
-    # Mốc so sánh: game user thật sự có trong test. Mô hình "lệch về phổ biến" khi tỉ lệ
-    # top 1% trong gợi ý cao hơn hẳn tỉ lệ đó trong đáp án.
-    test_items = test["item_id"].astype(str)
-    rows.append({"model": "Đáp án test (tất cả game)", **popularity_profile(test_items.to_numpy(), stats)})
+    # Mốc so sánh: game user thật sự có trong test, cũng tính mỗi user một phiếu như mô hình.
+    # Mô hình "lệch về phổ biến" khi tỉ lệ top 1% trong gợi ý cao hơn hẳn tỉ lệ đó trong đáp án.
+    test_users = test["user_id"].astype(str).to_numpy()
+    test_items = test["item_id"].astype(str).to_numpy()
+    played = test["played"].to_numpy(dtype=bool)
+    rows.append({"model": "Đáp án test (tất cả game)", **popularity_profile(test_users, test_items, stats)})
     rows.append({"model": "Đáp án test (đã mở)",
-                 **popularity_profile(test_items[test["played"].to_numpy()].to_numpy(), stats)})
+                 **popularity_profile(test_users[played], test_items[played], stats)})
 
     for model, name in ALL_MODELS.items():
         files = ["reranker_all", "reranker_played"] if model == "reranker" else [model]
         for file in files:
-            recs = load_recs(file)
-            items = np.concatenate([np.asarray(v, dtype=object) for v in recs.values()])
+            users, items = flatten_recs(load_recs(file))
             label = name if file != "reranker_played" else "Reranker (nhãn đã mở)"
-            row = {"model": label, **popularity_profile(items, stats)}
+            row = {"model": label, **popularity_profile(users, items, stats)}
             match = final[final["model"] == FINAL_NAMES[model]]
             if file != "reranker_played":
                 row["ndcg"] = match["ndcg"].iloc[0]
@@ -244,7 +269,7 @@ def plot_popularity(df):
     ax.text(reference * 100 + 1, -0.9, f"đáp án test: {reference * 100:.1f}%",
             fontsize=9, color=TEXT, va="bottom")
     ax.set_xlim(0, 115)
-    ax.set_xlabel("% ô gợi ý top-10 thuộc top 1% game phổ biến nhất", color=MUTED)
+    ax.set_xlabel("% gợi ý top-10 thuộc top 1% game phổ biến nhất (trung bình theo user)", color=MUTED)
     ax.set_title("Thiên lệch phổ biến của từng mô hình (test)", color=TEXT)
     ax.grid(axis="x", alpha=0.3)
     ax.set_axisbelow(True)
@@ -300,8 +325,10 @@ def qualitative_examples(train, val, test):
         lines += [f"## User {EXAMPLE_GROUPS[group]} ({group} game đã biết): `{user}`", "",
                   f"**Thư viện đã biết** ({len(lib)} game, xếp theo giờ chơi, hiện tối đa 15):", ""]
         for row in lib.head(15).itertuples():
-            lines.append(f"- {name_of.get(row.item_id, row.item_id)} – {row.playtime_forever / 60:.1f} giờ".replace(".", ",", 1)
-                         if row.playtime_forever else f"- {name_of.get(row.item_id, row.item_id)} – chưa chơi")
+            # Đổi dấu thập phân trên riêng chuỗi số giờ: tên game có thể chứa dấu chấm (F.E.A.R.).
+            hours = (f"{row.playtime_forever / 60:.1f}".replace(".", ",") + " giờ"
+                     if row.playtime_forever else "chưa chơi")
+            lines.append(f"- {name_of.get(row.item_id, row.item_id)} – {hours}")
         if len(lib) > 15:
             lines.append(f"- … và {len(lib) - 15} game khác")
         lines += ["", f"**Đáp án test** ({len(relevant)} game, {len(played)} đã mở): "

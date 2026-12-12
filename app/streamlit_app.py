@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))  # để import được src/ khi chạy bằng streamlit
 
 from src.models.item_knn import ItemKNN  # noqa: E402
-from src.tuning import RECS_DIR, load_best  # noqa: E402
+from src.tuning import RECS_DIR, load_best, load_recs  # noqa: E402
 
 PROCESSED = ROOT / "data" / "processed"
 INTERIM = ROOT / "data" / "interim"
@@ -71,6 +71,7 @@ def load_data():
     return {
         "history": history,
         "library": history.groupby("user_id")["item_id"].agg(list).to_dict(),
+        "user_rows": history.groupby("user_id").indices,   # user → vị trí dòng trong history
         "test": test.groupby("user_id").agg(items=("item_id", set)).to_dict()["items"],
         "test_played": test[test["played"]].groupby("user_id")["item_id"].agg(set).to_dict(),
         "games": games,
@@ -82,13 +83,9 @@ def load_data():
 
 @st.cache_resource(show_spinner="Đang nạp top-10 đã chấm trên test…")
 def load_test_recs():
-    recs = {}
-    for name in MODEL_LABELS:
-        path = RECS_DIR / f"{name}.parquet"
-        if path.exists():
-            df = pd.read_parquet(path).sort_values(["user_id", "rank"])
-            recs[name] = df.groupby("user_id", sort=False)["item_id"].agg(list).to_dict()
-    return recs
+    """Top-10 test của các mô hình đã chạy; mô hình chưa có file thì bỏ qua."""
+    return {name: load_recs(name) for name in MODEL_LABELS
+            if (RECS_DIR / f"{name}.parquet").exists()}
 
 
 @st.cache_resource(show_spinner="Đang nạp tag và luật kết hợp…")
@@ -389,12 +386,15 @@ def show_recs(df, title):
     st.markdown(feat + '<div class="grid">' + "".join(cards) + "</div>", unsafe_allow_html=True)
 
 
-def show_library(library, limit=40):
-    """Thư viện kiểu trang game của tôi: ảnh nhỏ + thanh giờ chơi."""
+def show_library(user, limit=40):
+    """Thư viện kiểu trang game của tôi: ảnh nhỏ + thanh giờ chơi.
+
+    Lấy đúng các dòng của `user` trong train + val (lọc theo item_id trên cả bảng sẽ
+    lấy nhầm giờ chơi của người chơi khác có cùng game).
+    """
     data = load_data()
-    hist = data["history"]
-    lib = (hist[hist["item_id"].isin(library)].drop_duplicates("item_id")
-           .sort_values("playtime_forever", ascending=False))
+    rows_of_user = data["user_rows"][user]
+    lib = data["history"].iloc[rows_of_user].sort_values("playtime_forever", ascending=False)
     top = max(lib["playtime_forever"].max(), 1)
     rows = []
     for item, minutes in zip(lib["item_id"].head(limit), lib["playtime_forever"].head(limit)):
@@ -423,18 +423,21 @@ def page_existing_user():
                  "Chạy các mô hình GĐ5–GĐ6 theo README rồi mở lại demo.")
         return
 
+    typed = st.sidebar.text_input("Tìm theo user_id", placeholder="ví dụ 76561197970982479").strip()
     c1, c2, c3 = st.columns([1.3, 1.2, 1.2])
-    group = c1.segmented_control("Số game trong thư viện", list(GROUPS), default="11–50")
+    # Số game mô hình được biết = train + val (khoảng 80% thư viện, 20% còn lại giấu làm đáp án test).
+    group = c1.segmented_control("Số game mô hình được biết", list(GROUPS), default="11–50",
+                                 disabled=bool(typed))
     lo, hi = GROUPS[group or "11–50"]
     sizes = data["lib_size"]
     pool = sorted(sizes[(sizes >= lo) & (sizes <= hi)].index)
     sample = list(np.random.default_rng(42).choice(pool, size=min(200, len(pool)), replace=False))
-    user = c2.selectbox("Người chơi", sample, help="200 người chơi ngẫu nhiên trong nhóm đã chọn")
+    # Đang tìm theo user_id ở thanh bên thì khóa ô chọn để không hiện một người chơi khác.
+    user = c2.selectbox("Người chơi", [typed] if typed else sample, disabled=bool(typed),
+                        help="200 người chơi ngẫu nhiên trong nhóm đã chọn; "
+                             "xóa ô tìm kiếm ở thanh bên để chọn lại")
     available = [m for m in MODEL_LABELS if m in test_recs]
     model = c3.selectbox("Mô hình gợi ý", available, format_func=MODEL_LABELS.get)
-    typed = st.sidebar.text_input("Tìm theo user_id", placeholder="ví dụ 76561197970982479")
-    if typed.strip():
-        user = typed.strip()
     if user not in data["library"]:
         st.warning(f"Không tìm thấy người chơi {user}. Chỉ người chơi có từ 5 game trở lên mới có trong dữ liệu.")
         return
@@ -452,7 +455,7 @@ def page_existing_user():
     with left:
         st.markdown(f'<div class="section">Thư viện<small>{len(library)} game</small></div>',
                     unsafe_allow_html=True)
-        show_library(library)
+        show_library(user)
     with right:
         if recs:
             show_recs(recs_table(recs, library, answers, played), f"Top 10 · {MODEL_LABELS[model]}")
