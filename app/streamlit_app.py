@@ -356,7 +356,10 @@ def show_recs(df, title):
     view = toggle.segmented_control("Hiển thị", ["Thẻ", "Bảng"], default="Thẻ",
                                     key="view", label_visibility="collapsed")
     if view == "Bảng":
-        st.dataframe(df.drop(columns="item_id"), hide_index=True, width="stretch")
+        table = df.drop(columns="item_id")
+        table["Năm"] = table["Năm"].astype("string").fillna("—")
+        table["Giá"] = table["Giá"].replace("?", "—")
+        st.dataframe(table, hide_index=True, width="stretch")
         return
 
     rows = df.to_dict("records")
